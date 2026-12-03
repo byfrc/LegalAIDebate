@@ -1,0 +1,6 @@
+[
+  {"query": "适当性 必要性 狭义比例", "expected_source": "01_proportionality.md", "expected_phrase": "损害更小"},
+  {"query": "证据形成时间 来源 可核验", "expected_source": "02_evidence.md", "expected_phrase": "形成时间"},
+  {"query": "银河航海引擎曲率晶体 ZX-999", "expected_source": null},
+  {"query": "案例编号 银河航海引擎 ZX-999", "expected_source": null}
+]

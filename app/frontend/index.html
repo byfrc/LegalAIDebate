@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>法学AI辩体 · 辩论训练工作台</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="./gemma4-logo.png">
+  <meta name="theme-color" content="#f7f8fb" />
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./workspace/layout.css?v=1.2">
+  <link rel="stylesheet" href="./vendor/katex/katex.min.css"/>
+</head>
+<body>
+  <section id="loginScreen" class="login-screen">
+    <div class="login-panel">
+      <div class="login-brand">
+        <span class="login-brand-mark"><img src="./gemma4-logo.png" alt="Gemma4 Logo"></span>
+        <strong>法学AI辩体</strong>
+      </div>
+      <div class="login-copy">
+        <span class="eyebrow">LEGAL AI DEBATE WORKSPACE</span>
+        <h1 id="authTitle">登录法学辩论平台</h1>
+      </div>
+      <form id="loginForm" class="login-form">
+        <label>
+          <span>账号</span>
+          <input id="loginUsername" name="username" type="text" autocomplete="username" placeholder="请输入账号" required>
+        </label>
+        <label>
+          <span>密码</span>
+          <input id="loginPassword" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required>
+        </label>
+        <fieldset class="subject-options">
+          <legend>选择辩论方向</legend>
+          <label class="subject-option">
+            <input type="radio" name="subject" value="law" checked>
+            <b>法学AI辩体</b>
+          </label>
+        </fieldset>
+        <button id="loginBtn" class="login-btn" type="submit">登录并进入辩论空间 <span>→</span></button>
+        <p id="loginError" class="login-error" role="alert"></p>
+      </form>
+      <button id="showRegisterBtn" class="auth-switch" type="button">还没有账号？立即注册</button>
+      <form id="registerForm" class="login-form is-hidden">
+        <label>
+          <span>新账号</span>
+          <input id="registerUsername" name="username" type="text" autocomplete="username" placeholder="3-32 位字母、数字或 _.-" required>
+        </label>
+        <label>
+          <span>设置密码</span>
+          <input id="registerPassword" name="password" type="password" autocomplete="new-password" placeholder="至少 6 位" required>
+        </label>
+        <label>
+          <span>确认密码</span>
+          <input id="registerPasswordConfirm" name="password_confirm" type="password" autocomplete="new-password" placeholder="再次输入密码" required>
+        </label>
+        <button id="registerBtn" class="login-btn" type="submit">注册账号 <span>→</span></button>
+        <p id="registerError" class="login-error" role="alert"></p>
+        <button id="backToLoginBtn" class="auth-switch" type="button">已有账号？返回登录</button>
+      </form>
+    </div>
+  </section>
+
+
+  <div class="shell is-hidden" id="appShell">
+    <button class="scrim" id="sidebarScrim" aria-label="收起侧栏" hidden></button>
+    <aside class="side" id="sidebar" aria-label="工作空间导航">
+      <div class="brandbar">
+        <div class="wordmark"><span class="stack-mark" aria-hidden="true"><i></i><i></i><i></i></span><strong data-i18n="brand_name">法学 AI 辩体</strong></div>
+        <button type="button" id="collapse" class="icon-btn collapse" aria-label="收起侧栏" title="收起侧栏"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-panel-left-close"></use></svg></button>
+      </div>
+      <nav class="nav">
+        <button id="newChatBtn" class="nav-item new" type="button"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-square-pen"></use></svg><span data-i18n="new_chat">新建对话</span><kbd id="newKey">⌘ K</kbd></button>
+        <button id="myAgentsBtn" class="nav-item" type="button"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-blocks"></use></svg><span data-i18n="my_agents">我的辩体</span></button>
+        <button id="knowledgeBtn" class="nav-item" type="button"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-book-open"></use></svg><span data-i18n="library">知识库</span></button>
+      </nav>
+      <section class="history-area" aria-labelledby="recentHistoryHeading">
+        <div class="history-head"><h2 id="recentHistoryHeading" data-i18n="recent_chat">最近会话</h2><button type="button" id="historySearchBtn" class="icon-btn" aria-label="搜索会话" title="搜索会话"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-search"></use></svg></button></div>
+        <div class="recent-list" id="historyList"></div>
+      </section>
+      <div class="account"><span class="user-initial" id="sidebarUserAvatar"></span><div><strong id="sidebarUsername"></strong><small data-i18n="personal_workspace">个人工作区</small></div><button type="button" id="accountBtn" class="icon-btn" aria-label="账号与语言" title="账号与语言"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-ellipsis"></use></svg></button></div>
+    </aside>
+    <main id="conversationWorkspace">
+      <header class="workbar">
+        <button type="button" id="expand" class="icon-btn expand" aria-label="展开侧栏" title="展开侧栏"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-panel-left"></use></svg></button>
+        <div class="crumb"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-layout-grid"></use></svg><span data-i18n="workspace_label">辩论工作台</span><b>/</b><strong id="currentTitle">新会话</strong></div>
+        <button id="settingsBtn" class="model-status" type="button" title="模型与对话设置"><span class="service-indicator" id="statusDot"></span><span data-i18n="local_workspace">本地工作区</span></button>
+      </header>
+      <section class="stage" id="stage" aria-label="辩论对话">
+        <section id="agentWorkspacePanel" class="agent-workspace-panel is-hidden" aria-label="自制 Agent 工作台">
+          <div class="agent-workspace-header"><div><b>专属工作台</b><small id="agentWorkspaceVersion"></small></div><button id="agentWorkspaceToggle" class="agent-secondary" type="button">显示对话</button></div>
+          <p id="agentWorkspaceNotice">页面在隔离环境中运行。已声明的业务操作可通过平台接口执行。</p>
+          <p id="agentWorkspaceStatus" class="agent-workspace-status" role="status" aria-live="polite"></p>
+          <iframe id="agentWorkspaceFrame" title="自制 Agent 专属工作台" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+        </section>
+
+        <div class="thread" id="chatMessages" aria-live="polite" hidden></div>
+        <img class="empty-mascot" src="./workspace/ji-xiaobai-hi.png" width="199" height="169" alt="计小白挥手说 Hi" draggable="false">
+      </section>
+      <footer class="dock">
+        <form class="entrybox" id="chatComposer">
+          <div class="image-attachments" id="chatImages"></div>
+          <div class="compose-row">
+            <button type="button" id="attach" class="icon-btn" aria-label="添加图片" title="添加图片"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-plus"></use></svg></button>
+            <textarea id="userInput" rows="1" aria-label="辩论问题" placeholder="输入辩题，或提出你的问题…"></textarea>
+            <button class="send" type="submit" id="sendBtn" aria-label="发送消息" title="发送消息" disabled><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-arrow-up"></use></svg></button>
+          </div>
+          <input type="file" id="chatImageInput" accept="image/png,image/jpeg,image/webp" multiple hidden>
+          <p id="chatImageStatus" class="image-upload-status" role="status"></p>
+        </form>
+        <div class="dock-line"><div class="footer-tools">
+          <div class="popover-anchor"><button type="button" class="mode-btn" id="modeBtn" aria-expanded="false" aria-controls="modeMenu"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-scale"></use></svg><span id="modeHeading">辩题研究</span><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-chevron-down"></use></svg></button>
+            <div id="modeMenu" class="popup" aria-label="训练模式" hidden>
+              <button type="button" data-mode="qa"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-scale"></use></svg><span data-i18n="tab_qa">辩题研究</span></button>
+              <button type="button" data-mode="learning_path"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-list-checks"></use></svg><span data-i18n="tab_plan">备赛方案</span></button>
+              <button type="button" data-mode="quiz"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-messages-square"></use></svg><span data-i18n="tab_quiz">辩论质询</span></button>
+              <button type="button" data-mode="coach"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-swords"></use></svg><span data-i18n="tab_coach">模拟对手</span></button>
+              <button type="button" id="exitAgentBtn" class="is-hidden">退出当前辩体</button>
+            </div>
+          </div>
+          <span class="footer-divider"></span>
+          <button type="button" class="meta-btn" id="modelInfo" title="模型与对话设置"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-laptop"></use></svg><span id="modelName">本地模型</span></button>
+        </div><span class="keys" data-i18n="enter_send">Enter 发送</span></div>
+      </footer>
+    </main>
+  </div>
+  <dialog class="work-dialog" id="historySearch" aria-labelledby="searchHeading">
+    <div class="wd-head"><h2 id="searchHeading">搜索会话</h2><form method="dialog"><button class="icon-btn" aria-label="关闭"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-x"></use></svg></button></form></div>
+    <input type="search" id="historyQuery" class="search-input" placeholder="输入会话名称…" aria-label="会话名称">
+    <div id="historyMatches"></div>
+  </dialog>
+  <dialog class="work-dialog" id="chatSettings" aria-labelledby="settingsHeading">
+    <div class="wd-head"><h2 id="settingsHeading">模型与对话设置</h2><form method="dialog"><button class="icon-btn" aria-label="关闭"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-x"></use></svg></button></form></div>
+    <p id="statusText" role="status">连接中…</p>
+    <div class="control-bar"><div class="control-group"><label for="topK">RAG 证据数</label><input id="topK" type="range" min="0" max="5" value="3"><output id="topKValue">3</output></div><div class="control-group"><label for="maxTokens">回答长度</label><input id="maxTokens" type="range" min="128" max="2048" step="64" value="768"><output id="maxTokensValue">768</output></div><label class="rag-switch"><input id="useRag" type="checkbox" checked><span></span>启用 RAG 检索</label><label id="publicKnowledgeControl" class="rag-switch is-hidden"><input id="usePublicKnowledge" type="checkbox"><span></span>参考公共知识库</label></div>
+  </dialog>
+  <dialog class="work-dialog" id="accountDialog" aria-labelledby="accountHeading">
+    <div class="wd-head"><h2 id="accountHeading">账号与语言</h2><form method="dialog"><button class="icon-btn" aria-label="关闭"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-x"></use></svg></button></form></div>
+    <div class="lang-switch"><button id="zhBtn" type="button">中文</button><button id="enBtn" type="button">English</button></div>
+    <button id="logoutBtn" type="button" class="logout-btn">退出登录</button>
+  </dialog>
+
+  <dialog id="knowledgeDialog">
+    <div class="dialog-head">
+      <div>
+        <span class="eyebrow">PRIVATE KNOWLEDGE BASE</span>
+        <h2 data-i18n="knowledge_title">知识库管理</h2>
+      </div>
+      <div class="dialog-head-actions">
+        <div class="dialog-subject" id="knowledgeSubjectLabel">法学辩论资料库</div>
+        <button id="closeKnowledgeBtn" type="button" aria-label="关闭">×</button>
+      </div>
+    </div>
+    <form id="uploadForm" class="upload">
+      <input id="knowledgeFile" type="file" accept=".txt,.md,.csv,.pdf,.ppt,.pptx" required>
+      <div class="upload-copy"><b data-i18n="select_material">选择辩论资料</b><small data-i18n="upload_desc">支持 TXT、MD、CSV、PDF、PPT、PPTX，单个文件不超过 30 MB。</small></div>
+      <button type="submit" data-i18n="upload_button">上传并构建索引</button>
+    </form>
+    <p id="knowledgeReadOnly" class="knowledge-readonly is-hidden" role="status"></p>
+    <div class="source-title"><span data-i18n="source_title">已入库资料</span></div>
+    <div id="sourceList" class="source-list"></div>
+  </dialog>
+
+  <dialog id="agentsDialog" class="agents-dialog">
+    <div class="dialog-head">
+      <div>
+        <span class="eyebrow">PERSONAL AGENTS</span>
+        <h2>我的 Agent</h2>
+      </div>
+      <div class="dialog-head-actions">
+        <button id="closeAgentsBtn" type="button" aria-label="关闭">×</button>
+      </div>
+    </div>
+    <div class="agents-dialog-body">
+      <section class="agents-list-pane">
+        <div class="agents-list-head"><b>已创建</b><button id="newAgentBtn" class="agent-primary" type="button">＋ 新建 Agent</button></div>
+        <div id="agentsList" class="agents-list"></div>
+      </section>
+      <section id="agentEditorPane" class="agent-editor-pane is-hidden">
+        <section id="agentBuilderPane" class="agent-builder-pane">
+          <div class="agent-builder-heading"><b id="agentBuilderHeading">用一句话制作辩体</b><span id="agentBuilderSteps">描述需求 → 试用页面 → 检查能力 → 保存版本</span></div>
+          <form id="agentBuilderForm" class="agent-builder-form">
+            <label id="agentBuildBaseLabel" class="is-hidden" for="agentBuildBaseVersion">基于哪个已保存版本修改？</label>
+            <select id="agentBuildBaseVersion" class="is-hidden" aria-label="修改起点版本"></select>
+            <label id="agentBuildPromptLabel" for="agentBuildPrompt">你希望这个辩体怎样帮助你？</label>
+            <textarea id="agentBuildPrompt" maxlength="4000" rows="4" placeholder="例如：我准备参加民法辩论赛，希望它担任反方，每轮只问一个问题，等我回答后指出漏洞，措辞克制，并帮我复盘。"></textarea>
+            <label class="image-add" for="agentImageInput">＋添加参考图片</label><input id="agentImageInput" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden><span class="image-drop-hint">也可拖入图片或粘贴截图</span><div class="image-attachments" id="agentImages"></div>
+            <div class="agent-builder-examples" aria-label="需求示例">
+              <button class="agent-secondary" type="button" data-prompt="制作一个民法反方质询教练，每轮只提出一个关键问题，等待我回答后指出论证漏洞，再给出追问，语言严谨克制。">反方质询教练</button>
+              <button class="agent-secondary" type="button" data-prompt="制作一个法学辩论资料研究员，先询问辩题和法域，再梳理双方争议与论证链，区分事实和观点，不编造法条与案例，参考平台公共知识库。">辩题资料研究员</button>
+              <button class="agent-secondary" type="button" data-prompt="制作一个模拟辩论裁判，先询问辩题和比赛规则，等双方完成发言后，从论证、证据、回应和表达四方面给出点评和改进建议。">模拟辩论裁判</button>
+              <button class="agent-secondary" type="button" data-prompt="制作一个法学辩论备赛工作台：填写辩题和立场，调用模型生成立论稿，保存和查看草稿，检索专属资料，并将成稿导出为 Markdown。页面按钮使用已声明的受控操作；缺少的能力要列出来。">可保存的备赛工作台</button>
+              <button class="agent-secondary" type="button" data-example="debate-compare">试用双栏对比工作台</button>
+            </div>
+            <div id="agentBuildActions" class="agent-save-actions">
+              <button id="generateAgentBtn" class="agent-primary" type="submit">生成配置预览</button>
+              <button id="cancelAgentBuildBtn" class="agent-secondary is-hidden" type="button">取消生成</button>
+            </div>
+          </form>
+          <p id="agentBuilderHint" class="agent-builder-hint">生成后可试用页面、检查可用操作和待扩展能力；采用并发布后，页面可在新会话调用已声明操作。</p>
+          <p id="agentBuildStatus" class="agent-build-status" role="status" aria-live="polite"></p>
+          <div id="agentBuildPreview" class="agent-build-preview is-hidden">
+            <b id="agentBuildPreviewHeading">生成方案 · 尚未保存</b>
+            <div id="agentBuildChanges" class="agent-build-changes is-hidden"></div>
+            <div id="agentBuildPreviewContent"></div>
+            <button id="applyAgentBuildBtn" class="agent-primary" type="button">采用方案并继续编辑</button>
+          </div>
+        </section>
+        <form id="agentForm" class="agent-form">
+          <input id="agentId" type="hidden">
+          <input id="agentRevision" type="hidden">
+          <input id="agentDraftVersion" type="hidden">
+          <div class="agent-form-title"><b id="agentFormHeading">新建 Agent</b><span id="agentFormStatus"></span></div>
+          <label>名称<input id="agentName" type="text" maxlength="48" required placeholder="例如：民法反方辩手"></label>
+          <label>简介<input id="agentDescription" type="text" maxlength="240" placeholder="围绕民法辩题进行反方立论与质询训练"></label>
+          <div class="agent-form-grid">
+            <label>辩论角色<input id="agentRole" type="text" maxlength="64" required value="法学辩论教练"></label>
+          </div>
+          <label>专属指令<textarea id="agentInstructions" maxlength="4000" rows="4" placeholder="例如：担任反方，每次只提出一个关键质询，回应后指出论证漏洞"></textarea></label>
+          <label>回答风格<textarea id="agentStyle" maxlength="800" rows="2" placeholder="例如：逻辑严密、措辞克制、明确区分事实与价值判断"></textarea></label>
+          <section class="agent-page-editor"><div class="agent-page-head"><b>专属工作台页面</b><button id="previewAgentPageBtn" class="agent-secondary" type="button">重新加载预览</button></div><p id="agentPageStatus" role="status"></p><div id="agentPagePreview" class="agent-page-preview is-hidden"><iframe id="agentPagePreviewFrame" title="Agent 页面草稿预览" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe></div></section>
+          <label class="agent-checkbox"><input id="agentPublicDefault" type="checkbox"><span>新会话默认同时参考平台公共知识库</span></label>
+          <div class="agent-save-actions">
+            <button class="agent-secondary" type="submit" value="draft">保存草稿</button>
+            <button class="agent-primary agent-save" type="submit" value="publish">保存并发布版本</button>
+          </div>
+        </form>
+        <section id="agentVersionPane" class="agent-version-pane is-hidden">
+          <div class="agent-version-head"><b>配置版本</b><button id="publishAgentDraftBtn" class="agent-secondary is-hidden" type="button">发布已保存草稿</button></div>
+          <p class="agent-version-note">发布不改变已有会话的配置。专属资料由此 Agent 的所有版本共享，资料变更会影响后续检索。</p>
+          <div class="agent-version-compare">
+            <label>比较基准<select id="agentCompareBefore" aria-label="比较基准版本"></select></label>
+            <label>目标版本<select id="agentCompareAfter" aria-label="比较目标版本"></select></label>
+            <button id="compareAgentVersionsBtn" class="agent-secondary" type="button">比较差异</button>
+          </div>
+          <div id="agentVersionDiff" class="agent-version-diff is-hidden" aria-live="polite"></div>
+          <div id="agentVersionList" class="agent-version-list"></div>
+        </section>
+        <section id="agentKnowledgePane" class="agent-knowledge-pane">
+          <div class="agent-knowledge-head"><div><b>Agent 专属知识库</b><small id="agentKnowledgeStatus">仅当前 Agent 可以检索这些资料</small></div></div>
+          <p id="agentKnowledgeHint" class="agent-knowledge-hint">先保存 Agent 配置，再上传仅供它使用的资料。</p>
+          <form id="agentUploadForm" class="agent-upload-form">
+            <input id="agentKnowledgeFile" type="file" accept=".txt,.md,.csv,.pdf,.ppt,.pptx" required>
+            <button type="submit" class="agent-secondary">上传资料</button>
+          </form>
+          <div id="agentKnowledgeList" class="agent-knowledge-list"></div>
+        </section>
+      </section>
+    </div>
+  </dialog>
+
+  <script>window.__API_BASE__ = "/api";</script>
+  <script src="./vendor/marked.umd.js"></script>
+  <script src="./vendor/purify.min.js"></script>
+
+  <script src="./vendor/katex/katex.min.js"></script>
+
+  <script src="./vendor/katex/contrib/auto-render.min.js"></script>
+  <script src="./app.js?v=1.2"></script>
+</body>
+</html>

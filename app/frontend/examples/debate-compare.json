@@ -1,0 +1,80 @@
+{
+  "name": "辩词对比分析工作台",
+  "description": "双栏整理正反方辩词，分析论证并保存、检索、导出。",
+  "role": "法学辩论分析教练",
+  "instructions": "先理解辩题与双方辩词，再分别梳理核心主张、依据、论证漏洞、可追问点和待核实事项。明确区分输入事实、检索资料和模型推断；资料不足时不要编造法条或案号。",
+  "response_style": "分点、克制、可编辑，标记待核实的法律结论。",
+  "use_public_knowledge_default": false,
+  "workflow": [],
+  "workspace": {
+    "files": [
+      {
+        "path": "index.html",
+        "content": "<main class='debate-page'><header><p class='eyebrow'>辩论训练</p><h1>辩词对比分析</h1><p>填写辩题与双方辩词。分析后可继续编辑并保存本会话草稿。</p></header><label class='topic'>辩题<input id='topic' maxlength='300' placeholder='输入待讨论的辩题'></label><div class='sides'><section><label for='pro'>正方辩词</label><textarea id='pro' maxlength='3500' placeholder='输入正方主张、论证和依据'></textarea></section><section><label for='con'>反方辩词</label><textarea id='con' maxlength='3500' placeholder='输入反方主张、论证和依据'></textarea></section></div><div class='actions'><button id='analyze' type='button'>分析双方辩词</button><button id='search' type='button'>检索相关资料</button></div><p id='status' role='status' aria-live='polite'>尚未分析。资料检索结果与模型分析会分别显示。</p><section class='result'><h2>分析结果</h2><p id='analysis-kind'>尚未分析</p><p>请核对模型对双方主张、依据、漏洞、追问和待核实事项的判断。</p><textarea id='analysis' maxlength='12000' placeholder='模型分析会显示在这里；你也可以自行编辑。'></textarea></section><section class='evidence'><h2>资料依据</h2><div id='evidence'>尚未检索资料。</div></section><div class='actions'><button id='save' type='button'>保存本会话草稿</button><button id='load' type='button'>查看已存草稿</button><button id='export' type='button'>导出 Markdown</button></div><label class='saved'>已存草稿<select id='records'><option value=''>选择草稿以继续编辑</option></select></label></main>"
+      },
+      {
+        "path": "styles.css",
+        "content": ":root{color-scheme:light}body{background:#f6f8fc;color:#26354d;font:14px/1.55 system-ui,sans-serif}.debate-page{max-width:1100px;margin:auto}.debate-page header,.debate-page section,.topic,.saved{display:block;background:white;border:1px solid #dce5f1;border-radius:14px;padding:18px}.debate-page header{margin-bottom:16px}.debate-page h1{font-size:25px;margin:2px 0 8px}.debate-page h2{font-size:17px;margin:0 0 8px}.debate-page p{margin:4px 0 12px;color:#64738a}.eyebrow{font-size:11px;font-weight:700;letter-spacing:.15em;text-transform:uppercase}.topic,.saved{font-weight:700;margin:0 0 16px}.sides{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}.sides section{min-width:0}.sides label{display:block;font-weight:700;margin-bottom:8px}input,textarea,select{display:block;width:100%;min-width:0;max-width:100%;border:1px solid #cbd6e6;border-radius:8px;padding:10px;margin-top:7px;background:#fff;color:#26354d;font:inherit}textarea{resize:vertical;min-height:170px}.result textarea{min-height:280px}.actions{display:flex;flex-wrap:wrap;gap:9px;margin:16px 0}button{border:0;border-radius:8px;background:#334f9b;color:#fff;padding:10px 14px;font:700 13px system-ui,sans-serif;cursor:pointer}button:disabled{opacity:.55;cursor:wait}#status{min-height:22px;white-space:pre-wrap}#status.error{color:#b33546}#status.success{color:#247d60}.result,.evidence{margin:16px 0}.evidence div{white-space:pre-wrap;overflow-wrap:anywhere}.saved{margin-top:16px}@media(max-width:720px){body{padding:12px}.sides{grid-template-columns:minmax(0,1fr)}.debate-page header,.debate-page section,.topic,.saved{padding:14px}.actions button{flex:1 1 150px}}"
+      },
+      {
+        "path": "script.js",
+        "content": "const $=id=>document.getElementById(id);let currentRecordId=null;let savedRecords=[];function status(message,kind=''){const el=$('status');el.textContent=message;el.className=kind}async function run(button,task){button.disabled=true;status('操作进行中…');try{await task();}catch(error){status((error.message||'操作失败')+'。输入已保留，请重试。','error')}finally{button.disabled=false}}function input(){return{topic:$('topic').value.trim(),pro:$('pro').value.trim(),con:$('con').value.trim()}}function requireSides(){const value=input();if(!value.topic||!value.pro||!value.con)throw Error('请填写辩题和双方辩词');return value}function renderRecords(){const select=$('records');select.replaceChildren(new Option('选择草稿以继续编辑',''));savedRecords.forEach(record=>select.add(new Option(record.data.topic||'未命名辩题',record.record_id)))}$('analyze').onclick=()=>run($('analyze'),async()=>{const value=requireSides();if((value.topic+'\\n'+value.pro+'\\n'+value.con).length>8000)throw Error('分析输入过长，请精简辩词');const analysisBefore=$('analysis').value;const result=await window.agentAction('analyze',{prompt:'请对比正反方辩词，分别列出双方核心主张、各自依据、论证漏洞、可追问点和待核实事项。明确区分已给材料、推断和缺少依据的结论，不编造法条或案号。',context:`辩题：${value.topic}\\n正方辩词：${value.pro}\\n反方辩词：${value.con}`,use_rag:true});if(input().topic!==value.topic||input().pro!==value.pro||input().con!==value.con||$('analysis').value!==analysisBefore){status('输入已改变，请重新分析当前草稿。','error');return}$('analysis').value=result.text||'';$('analysis-kind').textContent=result.preview?'预览模拟结果':'真实模型结果';status(result.preview?'预览模拟分析，发布后才会调用真实模型。':'真实模型分析已完成；请核对后编辑。','success')});$('search').onclick=()=>run($('search'),async()=>{const value=input();if(!value.topic)throw Error('请先填写辩题');const result=await window.agentAction('search',{query:value.topic,top_k:3});$('evidence').textContent=result.evidence?.length?result.evidence.map((item,index)=>`${index+1}. ${item.source_file||'资料'}${item.location?' · '+item.location:''}\\n${item.text}`).join('\\n\\n'):'未检索到可用资料；请自行核实依据。';status(result.preview?'预览模拟检索，没有真实资料。':'资料检索已完成。','success')});$('save').onclick=()=>run($('save'),async()=>{const value=requireSides();if(JSON.stringify({...value,analysis:$('analysis').value}).length>30000)throw Error('草稿过长，请精简后保存');const recordId=currentRecordId;const snapshot=JSON.stringify({...value,analysis:$('analysis').value});const result=await window.agentAction('save',{record_id:recordId||undefined,data:{...value,analysis:$('analysis').value}});if(currentRecordId===recordId&&JSON.stringify({...input(),analysis:$('analysis').value})===snapshot){currentRecordId=result.record.record_id;status(result.preview?'预览模拟保存，未写入真实会话。':'草稿已保存到当前会话。','success')}else status('原草稿已保存；当前输入已改变，仍需再次保存。','success')});$('load').onclick=()=>run($('load'),async()=>{const result=await window.agentAction('list',{});savedRecords=result.records||[];renderRecords();status(result.preview?'预览模拟草稿列表。':savedRecords.length?`已读取 ${savedRecords.length} 条本会话草稿。`:'本会话暂无已存草稿。','success')});$('records').onchange=()=>{const record=savedRecords.find(item=>item.record_id===$('records').value);if(!record)return;currentRecordId=record.record_id;['topic','pro','con','analysis'].forEach(key=>$(key).value=record.data[key]||'');$('analysis-kind').textContent='已保存的历史草稿';status('草稿已载入，可继续编辑。','success')};$('export').onclick=()=>run($('export'),async()=>{const value=requireSides();const content=`# ${value.topic}\\n\\n## 正方辩词\\n${value.pro}\\n\\n## 反方辩词\\n${value.con}\\n\\n## 分析结果（请核实）\\n${$('analysis').value||'尚未分析'}`;if(content.length>30000)throw Error('导出内容过长，请精简后重试');const result=await window.agentAction('export',{content,filename:'辩词对比分析.md'});status(result.preview?'预览模拟导出；发布后可下载真实内容。':'Markdown 已导出。','success')});"
+      }
+    ],
+    "data_fields": [
+      {
+        "key": "topic",
+        "label": "辩题",
+        "kind": "text"
+      },
+      {
+        "key": "pro",
+        "label": "正方辩词",
+        "kind": "text"
+      },
+      {
+        "key": "con",
+        "label": "反方辩词",
+        "kind": "text"
+      },
+      {
+        "key": "analysis",
+        "label": "分析结果",
+        "kind": "text"
+      }
+    ],
+    "required_capabilities": [],
+    "capabilities": [
+      {
+        "id": "analyze",
+        "label": "分析辩词",
+        "kind": "generate_text",
+        "input_schema": {}
+      },
+      {
+        "id": "search",
+        "label": "检索依据",
+        "kind": "retrieve_knowledge",
+        "input_schema": {}
+      },
+      {
+        "id": "save",
+        "label": "保存草稿",
+        "kind": "save_record",
+        "input_schema": {}
+      },
+      {
+        "id": "list",
+        "label": "查看草稿",
+        "kind": "list_records",
+        "input_schema": {}
+      },
+      {
+        "id": "export",
+        "label": "导出文本",
+        "kind": "export_text",
+        "input_schema": {}
+      }
+    ]
+  }
+}

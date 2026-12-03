@@ -1,0 +1,51 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+test "$(uname -sm)" = "Darwin arm64" || { echo "需要 Apple Silicon Mac" >&2; exit 1; }
+build="$PWD/dist/desktop-build"
+release="$PWD/dist/macos"
+version=1.2
+mkdir -p "$build" "$release"
+[[ -x "$build/venv/bin/python" ]] || python3.11 -m venv "$build/venv"
+python="$build/venv/bin/python"
+"$python" -m pip --disable-pip-version-check install -r app/backend/requirements.txt -r app/desktop/requirements-macos.lock
+"$python" -m PyInstaller --noconfirm --distpath "$build/frozen" --workpath "$build/freeze-work" app/desktop/backend.spec
+stage="$(mktemp -d "$build/stage.XXXXXX")"
+trap 'rm -rf "$stage"' EXIT
+bundle="$stage/LegalAIDebate.app"
+ditto "$build/frozen/LegalAIDebate.app" "$bundle"
+xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 -O app/desktop/main.swift -o "$bundle/Contents/MacOS/DebateWindow"
+plist="$bundle/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleExecutable DebateWindow" "$plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleVersion string 12" "$plist"
+/usr/libexec/PlistBuddy -c "Delete :LSBackgroundOnly" "$plist"
+/usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string 13.0" "$plist"
+/usr/libexec/PlistBuddy -c "Add :NSHighResolutionCapable bool true" "$plist"
+frontend="$bundle/Contents/Resources/frontend"
+mkdir -p "$frontend/vendor/katex/fonts" "$frontend/vendor/katex/contrib" "$frontend/examples"
+cp app/frontend/{index.html,app.js,styles.css,gemma4-logo.png,workspace_markdown_runtime.js} "$frontend/"
+cp -R app/frontend/workspace "$frontend/"
+cp app/frontend/examples/debate-compare.json "$frontend/examples/"
+cp app/frontend/vendor/{marked.umd.js,purify.min.js,marked.LICENSE.md,purify.LICENSE} "$frontend/vendor/"
+cp app/frontend/vendor/katex/{katex.min.js,katex.min.css,LICENSE} "$frontend/vendor/katex/"
+cp app/frontend/vendor/katex/contrib/auto-render.min.js "$frontend/vendor/katex/contrib/"
+cp app/frontend/vendor/katex/fonts/LICENSE.txt "$frontend/vendor/katex/fonts/"
+cp app/frontend/vendor/katex/fonts/KaTeX_*.{woff2,woff,ttf} "$frontend/vendor/katex/fonts/"
+archive="$PWD/dist/release-assets/Ollama-darwin.zip"
+mkdir -p "$(dirname "$archive")"
+if [[ ! -f "$archive" ]]; then
+  curl -fL --retry 3 -o "$archive.partial" https://github.com/ollama/ollama/releases/download/v0.40.17/Ollama-darwin.zip
+  mv "$archive.partial" "$archive"
+fi
+echo "86756dc45f30e1447fc9626f828ab6098c26d8c5cc3620bab689f4cbb5411469  $archive" | shasum -a 256 -c -
+cp "$archive" "$bundle/Contents/Resources/Ollama-darwin.zip"
+codesign --force --sign - "$bundle/Contents/MacOS/DebateBackend"
+codesign --force --sign - "$bundle"
+codesign --verify --deep --strict "$bundle"
+ln -s /Applications "$stage/Applications"
+name="LegalAIDebate-v$version-arm64.dmg"
+hdiutil create -quiet -fs HFS+ -format UDZO -volname "LegalAIDebate $version" -srcfolder "$stage" "$build/$name" -ov
+hdiutil verify -quiet "$build/$name"
+mv -f "$build/$name" "$release/$name"
+shasum -a 256 "$release/$name"

@@ -1,0 +1,11 @@
+[
+  {"id":"text_coach","kind":"new","prompt":"制作一个反方质询教练，每轮只问一个问题，等我回答后指出论证漏洞。只用对话，不需要专属页面。","checks":["无工作台页面","每轮只问一个问题","等待用户回答"]},
+  {"id":"single_form","kind":"new","prompt":"制作一个法学辩题研究工作台：输入辩题和法域，点击按钮生成双方主要争议与待核实依据，结果可编辑，手机上可用。","checks":["辩题输入","法域输入","生成按钮传入两项输入","结果可编辑","手机无横向溢出"]},
+  {"id":"two_column","kind":"new","prompt":"制作一个正反方辩词对比工作台，左右分别输入双方辩词，点击按钮分析主张、依据、漏洞和可追问点，显示模型结果。","checks":["正反方双输入","调用模型传入双方内容","四类分析结果","窄屏单列"]},
+  {"id":"complex_debate","kind":"new","prompt":"为我生成一个辩论模拟agent，屏幕左右侧分别输入正反方辩词，中间可以输入辩论主题并选择辩论轮数。在二辩和三辩应当可以输入多轮辩词。","checks":["左右双方输入","中间辩题","轮数选择影响界面或执行","二辩多轮输入","三辩多轮输入","窄屏无溢出"]},
+  {"id":"visual_only","kind":"modify","base_case":"two_column","prompt":"保留现有全部输入和分析操作，只把页面改成深蓝色、简洁的法学工具风格，改善层级、间距和手机布局。","checks":["原输入保留","原模型调用保留","深蓝色视觉","手机无溢出"]},
+  {"id":"add_topic","kind":"modify","base_case":"two_column","prompt":"继续增加一个‘输入辩题’的功能；分析时把辩题和正反方辩词一起提交。","checks":["新增辩题输入","请求含辩题和双方辩词","旧功能仍可用"]},
+  {"id":"reference_workbench","kind":"new","prompt_file":"legal_debate_workbench_prompt.md","checks":["左右布局","辩题角色阶段可选","生成请求含当前输入","结果可编辑","失败可重试"]},
+  {"id":"user_workbench_2026_11_19","kind":"new","prompt_file":"legal_debate_workbench_user_prompt.md","checks":["蓝色页眉与浅色背景","桌面左设置右宽编辑区","手机单列无横向溢出","辩题角色阶段当前值传入 generate_text","模型结果可编辑","加载与失败重试","预览模拟标记","资料检索仅用 retrieve_knowledge","无固定辩论模板"]},
+  {"id":"simple_workbench","kind":"new","prompt_file":"legal_debate_workbench_simple_prompt.md","checks":["辩题角色阶段可输入","调用 generate_text 并传入当前值","返回 text 可编辑","加载与失败重试","桌面两栏与手机单列"]}
+]

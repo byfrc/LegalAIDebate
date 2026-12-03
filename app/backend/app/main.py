@@ -1,0 +1,1612 @@
+from __future__ import annotations
+
+import json
+import asyncio
+import math
+import re
+import shutil
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+import httpx
+
+from .auth import (
+    AuthSession,
+    LoginRateLimiter,
+    ROLE_ADMIN,
+    authenticate,
+    create_access_token,
+    ensure_bootstrap_user,
+    get_user_role,
+    register_user,
+    verify_access_token,
+)
+from .agent_rag import AgentRAGManager
+from .agent_spec import AgentSpec
+from .workspace_capabilities import CAPABILITY_REGISTRY
+from .agent_builder import (
+    AgentBuildInvalidOutput, AgentBuildTruncated, AgentPatchInvalidOutput,
+    build_agent_preview, build_agent_patch_preview, compare_specs,
+)
+from .agent_store import (
+    create_agent,
+    delete_agent,
+    get_agent,
+    list_agents,
+    snapshot_agent,
+    update_agent,
+)
+from .agent_versioning import (
+    AgentVersionConflict,
+    diff_versions,
+    get_published_version,
+    get_version,
+    list_versions,
+    publish_draft,
+    restore_version,
+)
+from .config import get_settings
+from .conversation_store import (
+    add_message,
+    add_chat_exchange,
+    create_conversation,
+    delete_conversation,
+    get_conversation,
+    get_message,
+    get_messages,
+    get_conn,
+    init_db,
+    list_conversations,
+    update_conversation,
+    get_message_feedback,
+    save_message_feedback,
+    set_conversation_stage,
+)
+from .workspace_store import delete_record as delete_workspace_record, list_records as list_workspace_records, save_record as save_workspace_record
+from .document_parser import DocumentParseError, SUPPORTED_DOCUMENT_SUFFIXES
+from .providers import build_messages, generate
+from .subject_rag import SubjectRAGManager
+from .subjects import get_subject_spec, list_subject_specs, normalize_subject
+from .schemas import (
+    ChatRequest,
+    ChatResponse,
+    AgentCopyRequest,
+    AgentBuildRequest,
+    AgentBuildPreview,
+    AgentRefineRequest,
+    AgentRefinePreview,
+    AgentPatchRequest,
+    AgentPatchPreview,
+    AgentCreateRequest,
+    AgentSummary,
+    AgentUpdateRequest,
+    AgentPublishRequest,
+    AgentRestoreRequest,
+    AgentVersionDiffResponse,
+    AgentVersionResponse,
+    WorkspaceActionRequest,
+    WorkspaceActionResponse,
+    ConversationCreateRequest,
+    ConversationDetail,
+    ConversationRenameRequest,
+    ConversationStageRequest,
+    ConversationSummary,
+    Evidence,
+    FeedbackRequest,
+    KnowledgeStatus,
+    WorkspaceCapabilityInfo,
+    LoginRequest,
+    LoginResponse,
+    MessageFeedbackResponse,
+    MessageFeedbackSaveRequest,
+    RegisterRequest,
+    RegisterResponse,
+    SubjectInfo,
+)
+from .storage import append_jsonl
+from .image_attachments import save_image, get_owned_image, get_chat_image, resolve_images, delete_image, list_conversation_files, list_history_images, cleanup_images, validate_agent_image
+
+settings = get_settings()
+settings.validate_security()
+init_db(settings.conversation_db_path, settings.auth_username)
+if settings.bootstrap_admin_on_start:
+    ensure_bootstrap_user(settings.conversation_db_path, settings.auth_username, settings.auth_password)
+login_rate_limiter = LoginRateLimiter(
+    max_failures=settings.auth_max_failed_logins,
+    lockout_seconds=settings.auth_lockout_seconds,
+)
+
+rag_manager = SubjectRAGManager(settings)
+agent_rag_manager = AgentRAGManager(settings)
+
+app = FastAPI(title=settings.app_name, version="1.0.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def request_images(image_ids: list[str], user: AuthSession):
+    try:
+        return resolve_images(settings.conversation_db_path, settings.image_dir, user.username, image_ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def attach_background_image(preview, prompt: str, image_ids: list[str], base_spec: dict | None = None):
+    """Bind an explicit background request to the uploaded asset, never a model-invented id."""
+    if isinstance(preview, dict):
+        preview = AgentBuildPreview.model_validate(preview)
+    workspace = preview.spec.workspace
+    background_terms = ("作为背景", "用作背景", "做背景", "背景图", "设为背景", "设成背景", "当背景")
+    if workspace is None:
+        if image_ids and any(term in prompt for term in background_terms):
+            raise HTTPException(status_code=502, detail="模型未生成工作台页面，无法应用背景图，请重试。")
+        return preview
+    previous = ((base_spec or {}).get("workspace") or {}).get("background_image_id")
+    requested = bool(image_ids and any(term in prompt for term in background_terms))
+    workspace.background_image_id = image_ids[0] if requested else previous
+    return preview
+
+
+def background_only_request(prompt: str) -> bool:
+    """A clear request to bind the uploaded image without changing page files."""
+    return bool(re.fullmatch(
+        r"(?:请|麻烦|帮我)?(?:把|将|使用|用|拿)?"
+        r"(?:这|那|该|此)?(?:个|张|幅)?"
+        r"(?:刚上传的|上传的|所选的|附带的|所附的|参考)?"
+        r"(?:图片|图像|照片|图|附件|参考图)(?:来)?"
+        r"(?:作为|用作|做|设为|设成|设置为|当|改为|换成)"
+        r"(?:页面|工作台|网页|这个页面的)?背景(?:图|图片)?[。.!！]?",
+        prompt.strip(),
+    ))
+
+
+def require_auth(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> AuthSession:
+    if credentials is None:
+        raise HTTPException(
+            status_code=401,
+            detail="请先登录。",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    session = verify_access_token(settings, credentials.credentials)
+    if session is None:
+        raise HTTPException(
+            status_code=401,
+            detail="登录已失效，请重新登录。",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return session
+
+
+@app.post("/api/images")
+async def upload_image(file: UploadFile = File(...), purpose: str = "chat",
+                       user: AuthSession = Depends(require_auth)):
+    cleanup_images(settings.conversation_db_path, settings.image_dir)
+    if purpose not in {"chat", "agent", "workspace"}:
+        raise HTTPException(status_code=422, detail="图片用途无效。")
+    content = await file.read(8 * 1024 * 1024 + 1)
+    try:
+        return save_image(settings.conversation_db_path, settings.image_dir, user.username,
+                          file.filename or "image", content, purpose)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/images/{image_id}")
+async def read_image(image_id: str, user: AuthSession = Depends(require_auth)):
+    found = get_owned_image(settings.conversation_db_path, settings.image_dir, image_id, user.username)
+    if found is None:
+        raise HTTPException(status_code=404, detail="图片不存在。")
+    with get_conn(settings.conversation_db_path) as conn:
+        row = conn.execute("SELECT message_id FROM image_attachments WHERE image_id = ?", (image_id,)).fetchone()
+    if row and row["message_id"] is not None:
+        raise HTTPException(status_code=404, detail="会话图片请从所属会话读取。")
+    return Response(content=found[1], media_type=found[0]["mime"],
+                    headers={"Cache-Control": "private, no-store"})
+
+
+@app.get("/api/agent-backgrounds/{image_id}")
+async def read_agent_background(image_id: str, user: AuthSession = Depends(require_auth)):
+    try:
+        validate_agent_image(settings.conversation_db_path, settings.image_dir, user.username, image_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    found = get_owned_image(settings.conversation_db_path, settings.image_dir, image_id, user.username)
+    if found is None:
+        raise HTTPException(status_code=404, detail="背景图片不存在。")
+    return Response(content=found[1], media_type=found[0]["mime"],
+                    headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@app.get("/api/conversations/{conversation_id}/images/{image_id}")
+async def read_chat_image(conversation_id: str, image_id: str,
+                          user: AuthSession = Depends(require_auth)):
+    get_conversation_for_user(conversation_id, user)
+    found = get_chat_image(settings.conversation_db_path, settings.image_dir, image_id,
+                           user.username, conversation_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="会话图片不存在。")
+    return Response(content=found[1], media_type=found[0]["mime"],
+                    headers={"Cache-Control": "private, no-store"})
+
+
+@app.delete("/api/images/{image_id}")
+async def remove_image(image_id: str, user: AuthSession = Depends(require_auth)):
+    if not delete_image(settings.conversation_db_path, settings.image_dir, image_id, user.username):
+        raise HTTPException(status_code=404, detail="图片不存在或已用于会话。")
+    return {"deleted": True}
+
+
+def require_admin(
+    user: AuthSession = Depends(require_auth),
+) -> AuthSession:
+    if user.role != ROLE_ADMIN:
+        raise HTTPException(
+            status_code=403,
+            detail="仅管理员可以上传或管理知识库。",
+        )
+    return user
+
+
+def subject_for_user(requested_subject: str | None, user: AuthSession) -> str:
+    if requested_subject is not None and requested_subject.strip().lower() != user.subject:
+        raise HTTPException(
+            status_code=403,
+            detail="当前登录账号没有访问该学科的权限。",
+        )
+    return user.subject
+
+
+def get_conversation_for_user(
+    conversation_id: str,
+    user: AuthSession,
+) -> dict:
+    conversation = get_conversation(
+        settings.conversation_db_path,
+        conversation_id,
+        username=user.username,
+    )
+
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="会话不存在。")
+
+    if conversation.get("subject") != user.subject:
+        raise HTTPException(
+            status_code=403,
+            detail="当前登录账号没有访问该会话的权限。",
+        )
+
+    return conversation
+
+
+def get_agent_for_user(agent_id: str, user: AuthSession) -> dict:
+    agent = get_agent(settings.conversation_db_path, agent_id, user.username)
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Agent 不存在。")
+    if agent.get("subject") != user.subject:
+        raise HTTPException(status_code=403, detail="该 Agent 属于其他学科。")
+    return agent
+
+
+def agent_response(agent: dict) -> AgentSummary:
+    files, chunks, _ = agent_rag_manager.status(
+        agent["owner_username"], agent["agent_id"]
+    )
+    published = get_published_version(settings.conversation_db_path, agent["agent_id"], agent["owner_username"])
+    active = published or (
+        get_version(settings.conversation_db_path, agent["agent_id"], agent["current_draft_version_id"], agent["owner_username"])
+        if agent.get("current_draft_version_id") else None
+    )
+    visible = dict(agent)
+    visible["template"] = (active or {}).get("spec", {}).get("template")
+    return AgentSummary(**visible, workflow=(active or {}).get("spec", {}).get("workflow", []),
+                        workspace=(active or {}).get("spec", {}).get("workspace"),
+                        file_count=files, chunk_count=chunks,
+                        published_version_number=published["version_number"] if published else None)
+
+
+def normalize_agent_fields(fields: dict, owner: str) -> dict:
+    cleaned = {key: value for key, value in fields.items()}
+    for key in ("name", "description", "role", "instructions", "response_style"):
+        cleaned[key] = str(cleaned.get(key, "")).strip()
+    if not cleaned["name"] or not cleaned["role"]:
+        raise HTTPException(status_code=400, detail="Agent 名称和角色不能为空。")
+    background_id = (cleaned.get("workspace") or {}).get("background_image_id")
+    if background_id:
+        try:
+            validate_agent_image(settings.conversation_db_path, settings.image_dir, owner, background_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return cleaned
+
+
+@app.post("/api/auth/login", response_model=LoginResponse)
+async def login(payload: LoginRequest, request: Request):
+    username = payload.username.strip().lower()
+    client_host = request.client.host if request.client else "unknown"
+    rate_limit_key = f"{client_host}:{username}"
+    retry_after = max(
+        0,
+        login_rate_limiter.retry_after(rate_limit_key),
+    )
+    if retry_after:
+        raise HTTPException(
+            status_code=429,
+            detail="登录尝试过于频繁，请稍后再试。",
+            headers={"Retry-After": str(retry_after)},
+        )
+    if not authenticate(
+        settings.conversation_db_path,
+        username,
+        payload.password,
+    ):
+        retry_after = login_rate_limiter.record_failure(rate_limit_key)
+        headers = {"WWW-Authenticate": "Bearer"}
+        if retry_after:
+            headers["Retry-After"] = str(retry_after)
+        raise HTTPException(
+            status_code=401,
+            detail="账号或密码错误。",
+            headers=headers,
+        )
+
+    login_rate_limiter.reset(rate_limit_key)
+
+    role = get_user_role(settings.conversation_db_path, username) or "student"
+    token, expires_at = create_access_token(
+        settings,
+        username=username,
+        subject=payload.subject,
+        role=role,
+    )
+    return LoginResponse(
+        access_token=token,
+        username=username,
+        role=role,
+        subject=payload.subject,
+        expires_at=expires_at,
+    )
+
+
+@app.post("/api/auth/register", response_model=RegisterResponse)
+async def register(payload: RegisterRequest):
+    if payload.password != payload.password_confirm:
+        raise HTTPException(status_code=400, detail="两次输入的密码不一致。")
+
+    username = payload.username.strip().lower()
+    try:
+        registered_username = register_user(
+            settings.conversation_db_path,
+            username,
+            payload.password,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return RegisterResponse(
+        username=registered_username,
+        message="注册成功，请使用新账号登录。",
+    )
+
+
+@app.get("/api/auth/me")
+async def current_user(user: AuthSession = Depends(require_auth)):
+    return {
+        "username": user.username,
+        "role": user.role,
+        "subject": user.subject,
+    }
+
+
+@app.get("/api/subjects", response_model=list[SubjectInfo])
+async def get_subjects():
+    return [
+        SubjectInfo(
+            subject=spec.key,
+            label_zh=spec.label_zh,
+            label_en=spec.label_en,
+            description_zh=spec.description_zh,
+            description_en=spec.description_en,
+        )
+        for spec in list_subject_specs()
+    ]
+
+
+@app.get("/api/workspace/capabilities", response_model=list[WorkspaceCapabilityInfo])
+async def get_workspace_capabilities(user: AuthSession = Depends(require_auth)):
+    """Describe host-owned capabilities available to free-form pages."""
+    return [
+        WorkspaceCapabilityInfo(
+            id=kind,
+            label=definition.label,
+            kind=definition.kind,
+            input_schema=definition.input_schema,
+            destructive=definition.destructive,
+        )
+        for kind, definition in CAPABILITY_REGISTRY.items()
+        if definition.model_visible
+    ]
+
+
+@app.get("/api/agents", response_model=list[AgentSummary])
+async def get_agents(
+    subject: str | None = None,
+    user: AuthSession = Depends(require_auth),
+):
+    subject_key = subject_for_user(subject, user)
+    rows = list_agents(settings.conversation_db_path, user.username, subject_key)
+    return [agent_response(item) for item in rows]
+
+
+@app.post("/api/agents", response_model=AgentSummary)
+async def add_agent(
+    payload: AgentCreateRequest,
+    user: AuthSession = Depends(require_auth),
+):
+    subject = subject_for_user(payload.subject, user)
+    fields = normalize_agent_fields(payload.model_dump(exclude={"subject", "publish"}), user.username)
+    agent = create_agent(settings.conversation_db_path, user.username, subject, fields, publish=payload.publish)
+    return agent_response(agent)
+
+
+@app.post("/api/agents/build-preview", response_model=AgentBuildPreview)
+async def generate_agent_preview(payload: AgentBuildRequest,
+                                 user: AuthSession = Depends(require_auth)):
+    if not payload.prompt and not payload.image_ids:
+        raise HTTPException(status_code=422, detail="请输入需求或添加图片。")
+    images = request_images(payload.image_ids, user)
+    try:
+        async with asyncio.timeout(150):
+            preview = await build_agent_preview(settings, payload.prompt or "请根据参考图片制作 Agent。", images=images)
+            return attach_background_image(preview, payload.prompt, payload.image_ids)
+    except (TimeoutError, httpx.TimeoutException) as exc:
+        raise HTTPException(status_code=504, detail="生成超时，请稍后重试，或缩短需求描述。") from exc
+    except AgentBuildTruncated as exc:
+        raise HTTPException(status_code=502, detail=f"模型输出被截断，未能生成完整配置：{exc}。可调大模型上下文窗口或缩短需求描述后重试。") from exc
+    except AgentBuildInvalidOutput as exc:
+        raise HTTPException(status_code=502, detail=f"模型返回的配置未通过校验：{exc}。请重试。") from exc
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
+        raise HTTPException(status_code=503, detail="图片模型不可用或不支持视觉输入，请检查模型服务。" if images else "暂时无法使用模型服务，请稍后重试。") from exc
+
+
+@app.post("/api/agents/{agent_id}/refine-preview", response_model=AgentRefinePreview)
+async def refine_agent_preview(agent_id: str, payload: AgentRefineRequest,
+                               user: AuthSession = Depends(require_auth)):
+    if not payload.prompt and not payload.image_ids:
+        raise HTTPException(status_code=422, detail="请输入修改要求或添加图片。")
+    images = request_images(payload.image_ids, user)
+    agent = get_agent_for_user(agent_id, user)
+    version = get_version(settings.conversation_db_path, agent_id, payload.base_version_id, user.username)
+    if version is None:
+        raise HTTPException(status_code=404, detail="Agent 版本不存在。")
+    if agent["revision"] != payload.expected_revision:
+        raise HTTPException(status_code=409, detail="Agent 已更新，请重新打开编辑后再生成修改方案。")
+    try:
+        async with asyncio.timeout(150):
+            preview = await build_agent_preview(settings, payload.prompt or "请按参考图片修改。", version["spec"], images=images)
+    except (TimeoutError, httpx.TimeoutException) as exc:
+        raise HTTPException(status_code=504, detail="生成超时，请稍后重试，或缩短修改要求。") from exc
+    except AgentBuildTruncated as exc:
+        raise HTTPException(status_code=502, detail=f"模型输出被截断，未能生成完整配置：{exc}。可调大模型上下文窗口或缩短修改要求后重试。") from exc
+    except AgentBuildInvalidOutput as exc:
+        raise HTTPException(status_code=502, detail=f"模型返回的配置未通过校验：{exc}。请重试。") from exc
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
+        raise HTTPException(status_code=503, detail="图片模型不可用或不支持视觉输入，请检查模型服务。" if images else "暂时无法使用模型服务，请稍后重试。") from exc
+    current = get_agent_for_user(agent_id, user)
+    if current["revision"] != payload.expected_revision:
+        raise HTTPException(status_code=409, detail="生成期间 Agent 已更新，请重新打开编辑后再生成修改方案。")
+    preview = attach_background_image(preview, payload.prompt, payload.image_ids, version["spec"])
+    return AgentRefinePreview(
+        **preview.model_dump(), base_version_id=version["version_id"],
+        base_version_number=version["version_number"], agent_revision=current["revision"],
+        changes=compare_specs(version["spec"], preview.spec.model_dump()),
+    )
+
+
+@app.post("/api/agents/{agent_id}/patch-preview", response_model=AgentPatchPreview)
+async def patch_agent_preview(agent_id: str, payload: AgentPatchRequest,
+                              user: AuthSession = Depends(require_auth)):
+    """Generate an incremental workspace edit without writing a version."""
+    agent = get_agent_for_user(agent_id, user)
+    version = get_version(settings.conversation_db_path, agent_id, payload.base_version_id, user.username)
+    if version is None:
+        raise HTTPException(status_code=404, detail="Agent 版本不存在。")
+    if agent["revision"] != payload.expected_revision:
+        raise HTTPException(status_code=409, detail="Agent 已更新，请重新打开编辑后再生成 Patch。")
+    if version["spec"].get("workspace") is None:
+        raise HTTPException(status_code=409, detail="该 Agent 没有可增量修改的工作台页面。")
+    if not payload.prompt and not payload.image_ids:
+        raise HTTPException(status_code=422, detail="请输入修改要求或添加图片。")
+    images = request_images(payload.image_ids, user)
+    if images and background_only_request(payload.prompt):
+        spec = AgentSpec.model_validate(version["spec"])
+        spec.workspace.background_image_id = payload.image_ids[0]
+        return AgentPatchPreview(
+            patch={"changes": []}, summary="已将上传图片设为工作台背景，页面内容保持原样。",
+            assumptions=[], limitations=[], model_used="platform",
+            base_version_id=version["version_id"],
+            base_version_number=version["version_number"],
+            agent_revision=agent["revision"], spec=spec, file_changes=[],
+            changes=compare_specs(version["spec"], spec.model_dump()),
+        )
+    try:
+        async with asyncio.timeout(150):
+            preview = await build_agent_patch_preview(
+                settings, payload.prompt, version["spec"],
+                base_version_id=version["version_id"],
+                base_version_number=version["version_number"],
+                agent_revision=agent["revision"],
+                images=images,
+            )
+    except (TimeoutError, httpx.TimeoutException) as exc:
+        raise HTTPException(status_code=504, detail="Patch 生成超时，请缩短修改要求后重试。") from exc
+    except AgentPatchInvalidOutput as exc:
+        raise HTTPException(status_code=502, detail=f"工作台 Patch 未能生成或应用：{exc}") from exc
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
+        raise HTTPException(status_code=503, detail="图片模型不可用或不支持视觉输入，请检查模型服务。" if images else "暂时无法使用模型服务，请稍后重试。") from exc
+    current = get_agent_for_user(agent_id, user)
+    if current["revision"] != payload.expected_revision:
+        raise HTTPException(status_code=409, detail="生成期间 Agent 已更新，请重新打开编辑后再生成 Patch。")
+    preview = attach_background_image(preview, payload.prompt, payload.image_ids, version["spec"])
+    preview.changes = compare_specs(version["spec"], preview.spec.model_dump())
+    return preview
+
+
+@app.get("/api/agents/{agent_id}", response_model=AgentSummary)
+async def get_agent_detail(
+    agent_id: str,
+    user: AuthSession = Depends(require_auth),
+):
+    return agent_response(get_agent_for_user(agent_id, user))
+
+
+@app.patch("/api/agents/{agent_id}", response_model=AgentSummary)
+async def edit_agent(
+    agent_id: str,
+    payload: AgentUpdateRequest,
+    user: AuthSession = Depends(require_auth),
+):
+    get_agent_for_user(agent_id, user)
+    fields = normalize_agent_fields(payload.model_dump(exclude={"expected_revision", "publish"}), user.username)
+    try:
+        agent = update_agent(settings.conversation_db_path, agent_id, user.username, fields,
+                             expected_revision=payload.expected_revision, publish=payload.publish)
+    except AgentVersionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Agent 不存在。")
+    return agent_response(agent)
+
+
+@app.get("/api/agents/{agent_id}/versions", response_model=list[AgentVersionResponse])
+async def get_agent_versions(agent_id: str, user: AuthSession = Depends(require_auth)):
+    get_agent_for_user(agent_id, user)
+    return list_versions(settings.conversation_db_path, agent_id, user.username)
+
+
+@app.get("/api/agents/{agent_id}/versions/{version_id}", response_model=AgentVersionResponse)
+async def get_agent_version(agent_id: str, version_id: str, user: AuthSession = Depends(require_auth)):
+    get_agent_for_user(agent_id, user)
+    version = get_version(settings.conversation_db_path, agent_id, version_id, user.username)
+    if version is None:
+        raise HTTPException(status_code=404, detail="Agent 版本不存在。")
+    return version
+
+
+@app.get("/api/agents/{agent_id}/versions/{version_id}/diff", response_model=AgentVersionDiffResponse)
+async def compare_agent_versions(agent_id: str, version_id: str, against: str,
+                                 user: AuthSession = Depends(require_auth)):
+    get_agent_for_user(agent_id, user)
+    difference = diff_versions(settings.conversation_db_path, agent_id, version_id, against, user.username)
+    if difference is None:
+        raise HTTPException(status_code=404, detail="Agent 版本不存在。")
+    return difference
+
+
+@app.post("/api/agents/{agent_id}/versions/{version_id}/restore", response_model=AgentSummary)
+async def restore_agent_version(agent_id: str, version_id: str, payload: AgentRestoreRequest,
+                                user: AuthSession = Depends(require_auth)):
+    get_agent_for_user(agent_id, user)
+    try:
+        restored = restore_version(settings.conversation_db_path, agent_id, version_id, user.username,
+                                   payload.expected_revision, publish=payload.publish)
+    except AgentVersionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not restored:
+        raise HTTPException(status_code=404, detail="Agent 版本不存在。")
+    return agent_response(get_agent_for_user(agent_id, user))
+
+
+@app.post("/api/agents/{agent_id}/publish", response_model=AgentSummary)
+async def publish_agent(agent_id: str, payload: AgentPublishRequest,
+                        user: AuthSession = Depends(require_auth)):
+    get_agent_for_user(agent_id, user)
+    try:
+        saved = publish_draft(settings.conversation_db_path, agent_id, user.username,
+                              payload.version_id, payload.expected_revision)
+    except AgentVersionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not saved:
+        raise HTTPException(status_code=404, detail="Agent 不存在。")
+    return agent_response(get_agent_for_user(agent_id, user))
+
+
+@app.post("/api/agents/{agent_id}/copy", response_model=AgentSummary)
+async def copy_agent(
+    agent_id: str,
+    payload: AgentCopyRequest,
+    user: AuthSession = Depends(require_auth),
+):
+    source = get_agent_for_user(agent_id, user)
+    source_version = get_published_version(settings.conversation_db_path, agent_id, user.username)
+    if source_version is None and source["current_draft_version_id"]:
+        source_version = get_version(settings.conversation_db_path, agent_id,
+                                     source["current_draft_version_id"], user.username)
+    if source_version is None:
+        raise HTTPException(status_code=409, detail="该 Agent 缺少配置版本。")
+    fields = {key: source_version["spec"][key] for key in (
+        "description", "role", "instructions", "response_style",
+        "use_public_knowledge_default",
+    )}
+    fields["workflow"] = source_version["spec"].get("workflow", [])
+    fields["workspace"] = source_version["spec"].get("workspace")
+    fields["name"] = payload.name.strip()
+    fields = normalize_agent_fields(fields, user.username)
+    copied = create_agent(
+        settings.conversation_db_path,
+        user.username,
+        source["subject"],
+        fields,
+        publish=bool(source["published_version_id"]),
+    )
+    source_dir = settings.agent_knowledge_dir_for(user.username, agent_id)
+    target_dir = settings.agent_knowledge_dir_for(user.username, copied["agent_id"])
+    try:
+        for path in source_dir.iterdir():
+            if path.is_file() and path.suffix.lower() in SUPPORTED_DOCUMENT_SUFFIXES:
+                shutil.copy2(path, target_dir / path.name)
+        agent_rag_manager.get(user.username, copied["agent_id"]).rebuild()
+    except Exception as exc:
+        agent_rag_manager.remove(user.username, copied["agent_id"])
+        delete_agent(settings.conversation_db_path, copied["agent_id"], user.username)
+        raise HTTPException(status_code=500, detail=f"复制 Agent 失败：{exc}") from exc
+    return agent_response(copied)
+
+
+@app.delete("/api/agents/{agent_id}")
+async def remove_agent(
+    agent_id: str,
+    user: AuthSession = Depends(require_auth),
+):
+    get_agent_for_user(agent_id, user)
+    agent_rag_manager.remove(user.username, agent_id)
+    if not delete_agent(settings.conversation_db_path, agent_id, user.username):
+        raise HTTPException(status_code=404, detail="Agent 不存在。")
+    return {"message": "Agent 及其专属资料已删除。", "agent_id": agent_id}
+
+
+@app.get("/api/agents/{agent_id}/knowledge")
+async def agent_knowledge_status(
+    agent_id: str,
+    user: AuthSession = Depends(require_auth),
+):
+    agent = get_agent_for_user(agent_id, user)
+    files, chunks, sources = agent_rag_manager.status(user.username, agent_id)
+    return {
+        "agent_id": agent_id,
+        "agent_name": agent["name"],
+        "file_count": files,
+        "chunk_count": chunks,
+        "sources": sources,
+    }
+
+
+@app.post("/api/agents/{agent_id}/knowledge")
+async def upload_agent_knowledge(
+    agent_id: str,
+    file: UploadFile = File(...),
+    user: AuthSession = Depends(require_auth),
+):
+    get_agent_for_user(agent_id, user)
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in SUPPORTED_DOCUMENT_SUFFIXES:
+        raise HTTPException(
+            status_code=400,
+            detail="支持 TXT、MD、CSV、PDF、PPT、PPTX 文件。",
+        )
+    upload_limit = settings.max_upload_mb * 1024 * 1024
+    payload = await file.read(upload_limit + 1)
+    if len(payload) > upload_limit:
+        raise HTTPException(
+            status_code=400,
+            detail=f"文件超过 {settings.max_upload_mb}MB 限制。",
+        )
+    target_dir = settings.agent_knowledge_dir_for(user.username, agent_id)
+    safe_name = Path(file.filename or "knowledge.txt").name
+    target = target_dir / safe_name
+    rag = agent_rag_manager.get(user.username, agent_id)
+    previous_payload = target.read_bytes() if target.exists() else None
+    target.write_bytes(payload)
+    try:
+        if not rag.parse_file(target):
+            raise DocumentParseError("文件中没有提取到可用文本。")
+        rag.rebuild()
+    except DocumentParseError as exc:
+        if previous_payload is None:
+            target.unlink(missing_ok=True)
+        else:
+            target.write_bytes(previous_payload)
+        raise HTTPException(status_code=400, detail=f"文件解析失败：{exc}") from exc
+    except Exception as exc:
+        if previous_payload is None:
+            target.unlink(missing_ok=True)
+        else:
+            target.write_bytes(previous_payload)
+        raise HTTPException(status_code=500, detail=f"知识库重建失败：{exc}") from exc
+    files, chunks, sources = agent_rag_manager.status(user.username, agent_id)
+    return {
+        "message": "已添加到该 Agent 的专属知识库。",
+        "agent_id": agent_id,
+        "file_count": files,
+        "chunk_count": chunks,
+        "sources": sources,
+    }
+
+
+@app.delete("/api/agents/{agent_id}/knowledge")
+async def delete_agent_knowledge_file(
+    agent_id: str,
+    filename: str,
+    user: AuthSession = Depends(require_auth),
+):
+    get_agent_for_user(agent_id, user)
+    safe_name = Path(filename).name
+    if not safe_name or safe_name != filename:
+        raise HTTPException(status_code=400, detail="文件名无效。")
+    target = settings.agent_knowledge_dir_for(user.username, agent_id) / safe_name
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="知识库文件不存在。")
+    target.unlink()
+    rag = agent_rag_manager.get(user.username, agent_id)
+    try:
+        rag.rebuild()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"知识库重建失败：{exc}") from exc
+    files, chunks, sources = rag.status()
+    return {"message": "专属资料已删除。", "file_count": files, "chunk_count": chunks, "sources": sources}
+
+@app.post("/api/conversations", response_model=ConversationSummary)
+async def create_new_conversation(
+    payload: ConversationCreateRequest,
+    user: AuthSession = Depends(require_auth),
+):
+    subject = subject_for_user(payload.subject, user)
+    agent = None
+    agent_id = None
+    agent_config = None
+    agent_version_id = None
+    use_public_knowledge = True
+    agent_mode = payload.agent_mode
+    if payload.agent_id:
+        agent = get_agent_for_user(payload.agent_id, user)
+        if agent["subject"] != subject:
+            raise HTTPException(status_code=403, detail="该 Agent 属于其他学科。")
+        agent_id = agent["agent_id"]
+        version = get_published_version(settings.conversation_db_path, agent_id, user.username)
+        if version is None:
+            raise HTTPException(status_code=409, detail="该 Agent 尚未发布，请先保存并发布配置。")
+        agent_config = snapshot_agent(agent, version)
+        agent_version_id = version["version_id"]
+        agent_mode = "custom"
+        use_public_knowledge = (
+            version["spec"]["use_public_knowledge_default"]
+            if payload.use_public_knowledge is None
+            else payload.use_public_knowledge
+        )
+    elif payload.agent_mode == "custom":
+        raise HTTPException(status_code=400, detail="创建自制 Agent 会话时必须指定 Agent。")
+    conversation = create_conversation(
+        settings.conversation_db_path,
+        title=payload.title,
+        agent_mode=agent_mode,
+        subject=subject,
+        username=user.username,
+        agent_id=agent_id,
+        agent_config=agent_config,
+        agent_version_id=agent_version_id,
+        use_public_knowledge=use_public_knowledge,
+    )
+    return ConversationSummary(**conversation)
+
+
+@app.get("/api/conversations", response_model=list[ConversationSummary])
+async def get_conversation_list(
+    subject: str | None = None,
+    user: AuthSession = Depends(require_auth),
+):
+    subject = subject_for_user(subject, user)
+    conversations = list_conversations(
+        settings.conversation_db_path,
+        subject=subject,
+        username=user.username,
+    )
+    return [ConversationSummary(**item) for item in conversations]
+
+
+@app.get("/api/conversations/{conversation_id}", response_model=ConversationDetail)
+async def get_conversation_detail(
+    conversation_id: str,
+    user: AuthSession = Depends(require_auth),
+):
+    conversation = get_conversation_for_user(conversation_id, user)
+
+    messages = get_messages(
+        settings.conversation_db_path,
+        conversation_id,
+    )
+
+    return ConversationDetail(
+        **conversation,
+        messages=messages,
+    )
+
+
+def _workspace_record_data(fields: list, value: object) -> dict:
+    if not isinstance(value, dict) or not value or len(value) > 24:
+        raise HTTPException(status_code=422, detail="请提交已声明的数据字段。")
+    field_types = {field.key: field.kind for field in fields}
+    if set(value) - set(field_types):
+        raise HTTPException(status_code=422, detail="数据包含未声明的字段。")
+    cleaned = {}
+    for key, item in value.items():
+        kind = field_types[key]
+        finite_number = False
+        if isinstance(item, (int, float)) and not isinstance(item, bool):
+            try:
+                finite_number = math.isfinite(item)
+            except (OverflowError, TypeError):
+                finite_number = False
+        valid = (kind == "text" and isinstance(item, str) and len(item) <= 12000) or (
+            kind == "date" and isinstance(item, str) and len(item) <= 40) or (
+            kind == "number" and finite_number) or (
+            kind == "boolean" and isinstance(item, bool)) or (
+            kind == "list" and isinstance(item, list) and len(item) <= 100
+            and all(isinstance(part, str) and len(part) <= 1000 for part in item)
+        )
+        if not valid:
+            raise HTTPException(status_code=422, detail=f"字段 {key} 的类型或长度不符合配置。")
+        cleaned[key] = item
+    if len(json.dumps(cleaned, ensure_ascii=False)) > 32000:
+        raise HTTPException(status_code=422, detail="记录内容过长。")
+    return cleaned
+
+
+def _workspace_result(**values: object) -> dict:
+    """Mark a workspace response as a live platform result.
+
+    Preview iframes return the same shape with ``preview: true`` so page code
+    can label simulated output without guessing which environment it runs in.
+    """
+    return {"preview": False, "mode": "live", **values}
+
+
+@app.post("/api/conversations/{conversation_id}/workspace/actions", response_model=WorkspaceActionResponse)
+async def run_workspace_action(conversation_id: str, payload: WorkspaceActionRequest,
+                               user: AuthSession = Depends(require_auth)):
+    if payload.image_ids and not payload.action_id:
+        raise HTTPException(status_code=422, detail="图片仅可用于文字生成操作。")
+    conversation = get_conversation_for_user(conversation_id, user)
+    if not conversation.get("agent_id") or not conversation.get("agent_config"):
+        raise HTTPException(status_code=409, detail="该会话没有自制 Agent 工作台。")
+    spec = AgentSpec.model_validate({key: value for key, value in conversation["agent_config"].items()
+                                     if key in AgentSpec.model_fields})
+    workspace = spec.workspace
+    if workspace is None:
+        raise HTTPException(status_code=409, detail="该会话没有专属页面。")
+    action = next((item for item in workspace.actions if item.id == payload.action_id), None)
+    if action is None:
+        raise HTTPException(status_code=403, detail="该页面未声明此操作。")
+    if payload.image_ids and action.kind != "generate_text":
+        raise HTTPException(status_code=422, detail="该操作不支持图片。")
+    data = payload.payload
+    agent_id = conversation["agent_id"]
+    db_path = settings.conversation_db_path
+    if action.kind == "list_records":
+        return {"result": _workspace_result(records=list_workspace_records(db_path, conversation_id, agent_id, user.username))}
+    if action.kind == "save_record":
+        record = _workspace_record_data(workspace.data_fields, data.get("data"))
+        record_id = data.get("record_id")
+        if record_id is not None and (not isinstance(record_id, str) or len(record_id) > 80):
+            raise HTTPException(status_code=422, detail="记录标识无效。")
+        try:
+            saved = save_workspace_record(db_path, conversation_id, agent_id, user.username, record, record_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"result": _workspace_result(record=saved)}
+    if action.kind == "delete_record":
+        record_id = data.get("record_id")
+        if not isinstance(record_id, str) or not record_id or len(record_id) > 80:
+            raise HTTPException(status_code=422, detail="请提供有效的记录标识。")
+        if not delete_workspace_record(db_path, conversation_id, agent_id, user.username, record_id):
+            raise HTTPException(status_code=404, detail="记录不存在。")
+        return {"result": _workspace_result(deleted=True, record_id=record_id)}
+    if action.kind == "retrieve_knowledge":
+        query = data.get("query")
+        if not isinstance(query, str) or not 1 <= len(query.strip()) <= 1000:
+            raise HTTPException(status_code=422, detail="检索问题长度需为 1 至 1000 字。")
+        top_k = data.get("top_k", 3)
+        if not isinstance(top_k, int) or isinstance(top_k, bool) or not 1 <= top_k <= 6:
+            raise HTTPException(status_code=422, detail="检索数量需为 1 至 6。")
+        results = agent_rag_manager.get(user.username, agent_id).retrieve(query, top_k, knowledge_scope="agent")
+        if conversation.get("use_public_knowledge"):
+            results += rag_manager.get(user.subject).retrieve(query, top_k, knowledge_scope="public")
+        results.sort(key=lambda item: item.score, reverse=True)
+        return {"result": _workspace_result(evidence=[Evidence(**vars(item)).model_dump() for item in results[:top_k]])}
+    if action.kind == "generate_text":
+        prompt = data.get("prompt", "")
+        if not isinstance(prompt, str) or len(prompt.strip()) > 4000 or (not prompt.strip() and not payload.image_ids):
+            raise HTTPException(status_code=422, detail="生成要求长度需为 1 至 4000 字。")
+        images = request_images(payload.image_ids, user)
+        context = data.get("context", "")
+        if not isinstance(context, str) or len(context) > 8000:
+            raise HTTPException(status_code=422, detail="上下文过长。")
+        query = prompt.strip() or "请分析图片。"
+        evidence = []
+        use_rag = data.get("use_rag", True)
+        if not isinstance(use_rag, bool):
+            raise HTTPException(status_code=422, detail="use_rag 必须是布尔值。")
+        if use_rag:
+            evidence = agent_rag_manager.get(user.username, agent_id).retrieve(query, 3, knowledge_scope="agent")
+            if conversation.get("use_public_knowledge"):
+                evidence += rag_manager.get(user.subject).retrieve(query, 3, knowledge_scope="public")
+            evidence.sort(key=lambda item: item.score, reverse=True)
+        history = [{"role": "user", "content": f"【工作台输入】\n{context}\n\n【本次任务】\n{query or '请分析图片。'}", "_images": images}]
+        messages = build_messages(history, rag_manager.get(user.subject).format_evidence(evidence[:3]), "custom",
+                                  subject=user.subject, custom_agent=conversation["agent_config"],
+                                  current_stage_index=conversation.get("current_stage_index", 0),
+                                  timezone_name=settings.app_timezone)
+        try:
+            async with asyncio.timeout(150):
+                answer, model_used = await generate(settings=settings, messages=messages,
+                                                    temperature=0.35, max_tokens=1600)
+        except (TimeoutError, httpx.TimeoutException) as exc:
+            raise HTTPException(status_code=504, detail="工作台生成超时，页面输入已保留，请稍后重试。") from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail="图片模型不可用或不支持视觉输入；页面输入已保留。" if images else "模型服务暂时不可用。") from exc
+        if images and not answer.strip():
+            raise HTTPException(status_code=502, detail="视觉模型未返回内容；页面输入和图片已保留，可重试。")
+        return {"result": _workspace_result(text=answer, model_used=model_used,
+                           evidence=[Evidence(**vars(item)).model_dump() for item in evidence[:3]])}
+    if action.kind == "export_text":
+        content = data.get("content")
+        if not isinstance(content, str) or not 1 <= len(content) <= 30000:
+            raise HTTPException(status_code=422, detail="导出内容长度需为 1 至 30000 字。")
+        filename = data.get("filename", "workspace.md")
+        if not isinstance(filename, str) or not 1 <= len(filename) <= 80 or "/" in filename or "\\" in filename:
+            raise HTTPException(status_code=422, detail="文件名无效。")
+        return {"result": _workspace_result(filename=filename, content=content)}
+    raise HTTPException(status_code=403, detail="不支持的页面操作。")
+
+
+@app.patch("/api/conversations/{conversation_id}", response_model=ConversationSummary)
+async def rename_conversation(
+    conversation_id: str,
+    payload: ConversationRenameRequest,
+    user: AuthSession = Depends(require_auth),
+):
+    get_conversation_for_user(conversation_id, user)
+    conversation = update_conversation(
+        settings.conversation_db_path,
+        conversation_id,
+        title=payload.title,
+        agent_mode=payload.agent_mode,
+        username=user.username,
+        use_public_knowledge=payload.use_public_knowledge,
+    )
+
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="会话不存在。")
+
+    return ConversationSummary(**conversation)
+
+
+@app.patch("/api/conversations/{conversation_id}/stage", response_model=ConversationSummary)
+async def change_conversation_stage(conversation_id: str, payload: ConversationStageRequest,
+                                    user: AuthSession = Depends(require_auth)):
+    get_conversation_for_user(conversation_id, user)
+    try:
+        conversation = set_conversation_stage(settings.conversation_db_path, conversation_id,
+                                              user.username, payload.stage_index)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="会话不存在。")
+    return ConversationSummary(**conversation)
+
+
+@app.delete("/api/conversations/{conversation_id}")
+async def remove_conversation(
+    conversation_id: str,
+    user: AuthSession = Depends(require_auth),
+):
+    get_conversation_for_user(conversation_id, user)
+    image_files = list_conversation_files(settings.conversation_db_path, conversation_id)
+    deleted = delete_conversation(
+        settings.conversation_db_path,
+        conversation_id,
+        username=user.username,
+    )
+
+    if not deleted:
+        raise HTTPException(status_code=404, detail="会话不存在。")
+    for file_name in image_files:
+        (settings.image_dir / Path(file_name).name).unlink(missing_ok=True)
+
+    return {
+        "message": "会话已删除。",
+        "conversation_id": conversation_id,
+    }
+
+@app.get("/api/conversations/{conversation_id}/export")
+async def export_conversation(
+    conversation_id: str,
+    format: str = "markdown",
+    user: AuthSession = Depends(require_auth),
+):
+    conversation = get_conversation_for_user(conversation_id, user)
+
+    messages = get_messages(
+        settings.conversation_db_path,
+        conversation_id,
+    )
+
+    normalized_format = format.strip().lower()
+
+    if normalized_format not in {"markdown", "json"}:
+        raise HTTPException(
+            status_code=400,
+            detail="format 仅支持 markdown 或 json。",
+        )
+
+    export_payload = {
+        "conversation": conversation,
+        "messages": messages,
+    }
+    for message in messages:
+        for image in message.get("images", []):
+            image["note"] = "图片文件未包含在此导出中；请在登录状态下从会话页面查看。"
+
+    if normalized_format == "json":
+        content = json.dumps(
+            export_payload,
+            ensure_ascii=False,
+            indent=2,
+        )
+
+        return Response(
+            content=content,
+            media_type="application/json; charset=utf-8",
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="conversation_{conversation_id}.json"'
+                )
+            },
+        )
+
+    lines = [
+        f"# {conversation['title']}",
+        "",
+        "## 会话信息",
+        "",
+        f"- 会话 ID：`{conversation_id}`",
+        f"- 学科：`{conversation['subject']}`",
+        f"- 智能体模式：`{conversation['agent_mode']}`",
+        f"- 创建时间：{conversation['created_at']}",
+        f"- 最后更新时间：{conversation['updated_at']}",
+        "",
+        "---",
+        "",
+    ]
+
+    for index, message in enumerate(messages, start=1):
+        role_name = "用户" if message["role"] == "user" else "法学AI辩体"
+
+        lines.extend(
+            [
+                f"## {index}. {role_name}",
+                "",
+                message["content"],
+                "",
+            ]
+        )
+        for image in message.get("images", []):
+            lines.append(f"- 附图：{image['original_name']}（ID：{image['image_id']}；图片文件未包含在此导出中）")
+
+        evidence = message.get("evidence") or []
+
+        if evidence:
+            lines.extend(
+                [
+                    "### RAG 证据",
+                    "",
+                ]
+            )
+
+            for item in evidence:
+                source_file = item.get("source_file", "未知来源")
+                score = item.get("score", "未知")
+                text = item.get("text", "")
+                location = item.get("location")
+                document_type = item.get("document_type")
+                jurisdiction = item.get("jurisdiction")
+                source = item.get("source")
+                effective_date = item.get("effective_date")
+
+                lines.extend(
+                    [
+                        f"- **来源**：{source_file}",
+                        f"- **位置**：{location}" if location else "- **位置**：未标注",
+                        f"- **文档类型**：{document_type}" if document_type else "- **文档类型**：未标注",
+                        f"- **法域**：{jurisdiction}" if jurisdiction else "- **法域**：未标注",
+                        f"- **来源机构**：{source}" if source else "- **来源机构**：未标注",
+                        f"- **生效日期**：{effective_date}" if effective_date else "- **生效日期**：未标注",
+                        f"- **检索相似度（非法律适用判断）**：{score}",
+                        f"- **片段**：{text}",
+                        "",
+                    ]
+                )
+
+        if message.get("model_used"):
+            lines.extend(
+                [
+                    f"> 模型：`{message['model_used']}`",
+                    "",
+                ]
+            )
+
+        lines.extend(
+            [
+                "---",
+                "",
+            ]
+        )
+
+    content = "\n".join(lines)
+
+    return Response(
+        content=content,
+        media_type="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="conversation_{conversation_id}.md"'
+            )
+        },
+    )
+
+@app.post(
+    "/api/messages/{message_id}/feedback",
+    response_model=MessageFeedbackResponse,
+)
+async def save_quality_feedback(
+    message_id: str,
+    payload: MessageFeedbackSaveRequest,
+    user: AuthSession = Depends(require_auth),
+):
+    message = get_message(settings.conversation_db_path, message_id)
+    if message is None:
+        raise HTTPException(status_code=404, detail="目标消息不存在。")
+    get_conversation_for_user(message["conversation_id"], user)
+
+    try:
+        result = save_message_feedback(
+            settings.conversation_db_path,
+            assistant_message_id=message_id,
+            rating=payload.rating,
+            feedback=payload.feedback,
+            training_selected=payload.training_selected,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return MessageFeedbackResponse(**result)
+
+
+@app.get(
+    "/api/messages/{message_id}/feedback",
+    response_model=MessageFeedbackResponse,
+)
+async def get_quality_feedback(
+    message_id: str,
+    user: AuthSession = Depends(require_auth),
+):
+    message = get_message(settings.conversation_db_path, message_id)
+    if message is None:
+        raise HTTPException(status_code=404, detail="目标消息不存在。")
+    get_conversation_for_user(message["conversation_id"], user)
+
+    result = get_message_feedback(
+        settings.conversation_db_path,
+        message_id,
+    )
+
+    if result is None:
+        raise HTTPException(status_code=404, detail="该消息暂无评分记录。")
+
+    return MessageFeedbackResponse(**result)
+
+
+@app.get("/api/healthz")
+async def healthz():
+    return {"status": "ok"}
+
+
+@app.get("/api/health")
+async def health(
+    subject: str | None = None,
+    user: AuthSession = Depends(require_auth),
+):
+    subject_key = subject_for_user(subject, user)
+    files, chunks, _ = rag_manager.status(subject_key)
+    spec = get_subject_spec(subject_key)
+    return {
+        "status": "ok",
+        "subject": subject_key,
+        "subject_label": spec.label_zh,
+        "provider": settings.model_provider,
+        "model": settings.vllm_model if settings.model_provider == "openai_compatible" else (settings.ollama_model if settings.model_provider == "ollama" else "mock"),
+        # null: decided by the model server (vLLM max_model_len, Ollama's own default).
+        "context_window": (settings.ollama_num_ctx or None) if settings.model_provider == "ollama" else None,
+        "knowledge_files": files,
+        "knowledge_chunks": chunks,
+    }
+
+
+@app.get("/api/knowledge/status", response_model=KnowledgeStatus)
+async def knowledge_status(
+    subject: str | None = None,
+    user: AuthSession = Depends(require_auth),
+):
+    subject_key = subject_for_user(subject, user)
+    file_count, chunk_count, sources = rag_manager.status(subject_key)
+    return KnowledgeStatus(
+        subject=subject_key,
+        file_count=file_count,
+        chunk_count=chunk_count,
+        sources=sources,
+    )
+
+
+@app.post("/api/java/run")
+async def run_java(
+    user: AuthSession = Depends(require_auth),
+):
+    raise HTTPException(status_code=410, detail="Java 在线IDE已从当前法学辩论平台关闭。")
+
+
+@app.post("/api/knowledge/upload")
+async def upload_knowledge(
+    file: UploadFile = File(...),
+    subject: str | None = None,
+    user: AuthSession = Depends(require_admin),
+):
+    subject_key = subject_for_user(subject, user)
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in SUPPORTED_DOCUMENT_SUFFIXES:
+        raise HTTPException(
+            status_code=400,
+            detail="支持 TXT、MD、CSV、PDF、PPT、PPTX 文件。",
+        )
+
+    upload_limit = settings.max_upload_mb * 1024 * 1024
+    payload = await file.read(upload_limit + 1)
+    if len(payload) > upload_limit:
+        raise HTTPException(status_code=400, detail=f"文件超过 {settings.max_upload_mb}MB 限制。")
+
+    safe_name = Path(file.filename or "knowledge.txt").name
+    target = settings.knowledge_dir_for(subject_key) / safe_name
+    rag = rag_manager.get(subject_key)
+    previous_payload = target.read_bytes() if target.exists() else None
+    target.write_bytes(payload)
+    try:
+        parsed_sections = rag.parse_file(target)
+        if not parsed_sections:
+            raise DocumentParseError(
+                "文件中没有提取到可用文本。扫描型 PDF 请安装 PaddleOCR，"
+                "或检查 PPT/PDF 是否包含文字内容。"
+            )
+        rag.rebuild()
+    except DocumentParseError as exc:
+        if previous_payload is None:
+            target.unlink(missing_ok=True)
+        else:
+            target.write_bytes(previous_payload)
+        raise HTTPException(status_code=400, detail=f"文件解析失败：{exc}") from exc
+    except Exception as exc:
+        if previous_payload is None:
+            target.unlink(missing_ok=True)
+        else:
+            target.write_bytes(previous_payload)
+        raise HTTPException(status_code=500, detail=f"知识库重建失败：{exc}") from exc
+
+    files, chunks, sources = rag_manager.status(subject_key)
+    return {
+        "message": "上传成功，已完成知识库重建。",
+        "subject": subject_key,
+        "file_count": files,
+        "chunk_count": chunks,
+        "sources": sources,
+    }
+
+
+@app.post("/api/chat", response_model=ChatResponse)
+async def chat(
+    payload: ChatRequest,
+    user: AuthSession = Depends(require_auth),
+):
+    incoming_history = [item.model_dump() for item in payload.messages]
+
+    current_question = next(
+        (
+            item["content"]
+            for item in reversed(incoming_history)
+            if item["role"] == "user"
+        ),
+        "",
+    )
+
+    if incoming_history[-1]["role"] != "user":
+        raise HTTPException(status_code=422, detail="最后一条消息必须是用户提问。")
+    image_ids = incoming_history[-1].get("image_ids", [])
+    if not current_question and not image_ids:
+        raise HTTPException(
+            status_code=400,
+            detail="本轮请求中没有找到用户问题。",
+        )
+
+    images = request_images(image_ids, user)
+    conversation_id = payload.conversation_id
+    conversation = None
+    agent_config = None
+    agent_id = payload.agent_id
+    use_public_knowledge = bool(payload.use_public_knowledge)
+    subject = subject_for_user(payload.subject, user)
+
+    # 新版：携带 conversation_id 时，从 SQLite 恢复真实历史。
+    if conversation_id:
+        if len(incoming_history) != 1 or incoming_history[0]["role"] != "user":
+            raise HTTPException(status_code=422, detail="已有会话只需提交本轮用户消息。")
+        conversation = get_conversation(
+            settings.conversation_db_path,
+            conversation_id,
+            username=user.username,
+        )
+
+        if conversation is None:
+            raise HTTPException(status_code=404, detail="会话不存在。")
+
+        conversation_subject = conversation.get("subject")
+        if conversation_subject != user.subject:
+            raise HTTPException(
+                status_code=403,
+                detail="当前登录账号没有访问该会话的权限。",
+            )
+        subject = conversation_subject
+        stored_agent_id = conversation.get("agent_id")
+        if payload.agent_id and payload.agent_id != stored_agent_id:
+            raise HTTPException(status_code=409, detail="会话绑定的 Agent 与请求不一致。")
+        agent_id = stored_agent_id
+        agent_config = conversation.get("agent_config")
+        if payload.use_public_knowledge is None:
+            use_public_knowledge = bool(conversation.get("use_public_knowledge", True))
+        if agent_id and not agent_config:
+            raise HTTPException(status_code=409, detail="该 Agent 会话缺少配置快照，请新建会话。")
+
+        stored_messages = get_messages(
+            settings.conversation_db_path,
+            conversation_id,
+        )
+
+        # Limit image context to the latest stored turn; older pictures remain
+        # available in history but are not repeatedly sent to the model.
+        recent_ids = {item["message_id"] for item in stored_messages[-2:]} if not image_ids else set()
+        history = [
+            {
+                "role": item["role"],
+                "content": item["content"],
+                "_images": list_history_images(settings.conversation_db_path, settings.image_dir,
+                                                item["message_id"], user.username)
+                if item["role"] == "user" and item.get("images") and item["message_id"] in recent_ids else [],
+            }
+            for item in stored_messages
+        ]
+
+        # 模型成功后再保存本轮消息。失败或客户端断开时不留下孤立提问。
+        history.append(
+            {
+                "role": "user",
+                "content": current_question,
+                "_images": images,
+            }
+        )
+
+    # 旧版兼容：未提供 conversation_id 时，继续沿用前端完整传递历史。
+    else:
+        if agent_id:
+            raise HTTPException(status_code=400, detail="请先创建 Agent 会话，再发送问题。")
+        if image_ids or any(item.get("image_ids") for item in incoming_history):
+            raise HTTPException(status_code=422, detail="附图请求需要先创建会话，以便安全保存和回看图片。")
+        history = [{**item, **({"_images": request_images(item.get("image_ids", []), user)}
+                                  if item.get("image_ids") else {})} for item in incoming_history]
+
+    rag = rag_manager.get(subject)
+    evidence_rows = []
+    if payload.use_rag and payload.top_k > 0:
+        if agent_id:
+            private_rag = agent_rag_manager.get(user.username, agent_id)
+            private_evidence = private_rag.retrieve(
+                current_question,
+                payload.top_k,
+                knowledge_scope="agent",
+            )
+            for item in private_evidence:
+                item.score = min(1.0, item.score + 0.08)
+            evidence_rows.extend(private_evidence)
+            if use_public_knowledge:
+                evidence_rows.extend(
+                    rag.retrieve(
+                        current_question,
+                        payload.top_k,
+                        knowledge_scope="public",
+                    )
+                )
+            evidence_rows.sort(key=lambda item: item.score, reverse=True)
+            deduplicated = []
+            seen_text = set()
+            for item in evidence_rows:
+                fingerprint = " ".join(item.text.lower().split())
+                if fingerprint and fingerprint not in seen_text:
+                    seen_text.add(fingerprint)
+                    deduplicated.append(item)
+                if len(deduplicated) >= payload.top_k:
+                    break
+            evidence_rows = deduplicated
+        else:
+            evidence_rows = rag.retrieve(
+                current_question,
+                payload.top_k,
+                knowledge_scope="public",
+            )
+
+    messages = build_messages(
+        history,
+        rag.format_evidence(evidence_rows),
+        "custom" if agent_id else payload.agent_mode,
+        payload.language,
+        subject,
+        custom_agent=agent_config,
+        current_stage_index=conversation.get("current_stage_index", 0) if conversation else 0,
+        timezone_name=settings.app_timezone,
+    )
+
+    try:
+        async with asyncio.timeout(150):
+            answer, model_used = await generate(
+                settings=settings,
+                messages=messages,
+                temperature=payload.temperature,
+                max_tokens=payload.max_tokens,
+            )
+    except (TimeoutError, httpx.TimeoutException) as exc:
+        raise HTTPException(status_code=504, detail="模型响应超时，提问未保存，请稍后重试。") from exc
+    except Exception as exc:
+        detail = "图片模型调用失败；请确认所选模型及服务支持视觉输入。输入未保存，可重试。" if images else "模型服务调用失败，请稍后重试。"
+        raise HTTPException(status_code=502, detail=detail) from exc
+
+    if images and not answer.strip():
+        raise HTTPException(status_code=502, detail="视觉模型未返回内容；提问和图片未保存，可重试。")
+
+    evidence = [
+        Evidence(
+            chunk_id=item.chunk_id,
+            doc_id=item.doc_id,
+            source_file=item.source_file,
+            score=item.score,
+            text=item.text,
+            location=item.location,
+            document_type=item.document_type,
+            knowledge_scope=item.knowledge_scope,
+            jurisdiction=item.jurisdiction,
+            source=item.source,
+            effective_date=item.effective_date,
+        )
+        for item in evidence_rows
+    ]
+
+    title = current_question[:24] + (
+        "…" if len(current_question) > 24 else ""
+    )
+    title = title or ("图片提问" if image_ids else "新对话")
+    saved_assistant_message = None
+
+    # 新版：保存真实模型回答、RAG 证据和模型名称。
+    if conversation_id:
+        saved_assistant_message = add_chat_exchange(
+            settings.conversation_db_path,
+            conversation_id,
+            username=user.username,
+            question=current_question,
+            answer=answer,
+            evidence=[item.model_dump() for item in evidence],
+            model_used=model_used,
+            image_ids=image_ids,
+        )
+        # 首次提问时自动把“新对话”改成问题标题。
+        if conversation and conversation["title"] == "新对话":
+            update_conversation(
+                settings.conversation_db_path,
+                conversation_id,
+                title=title,
+                agent_mode=payload.agent_mode,
+                username=user.username,
+                use_public_knowledge=use_public_knowledge if agent_id else None,
+            )
+        else:
+            update_conversation(
+                settings.conversation_db_path,
+                conversation_id,
+                agent_mode=payload.agent_mode,
+                username=user.username,
+                use_public_knowledge=use_public_knowledge if agent_id else None,
+            )
+
+    # 旧版：继续保留 JSONL 日志，保证原前端功能不受影响。
+    else:
+        append_jsonl(
+            settings.chat_log_path_for(subject),
+            {
+                "subject": subject,
+                "agent_mode": payload.agent_mode,
+                "messages": [{"role": item["role"], "content": item.get("content", ""),
+                              "image_ids": item.get("image_ids", [])} for item in history],
+                "answer": answer,
+                "model_used": model_used,
+                "evidence": [item.model_dump() for item in evidence],
+            },
+        )
+
+    return ChatResponse(
+        answer=answer,
+        model_used=model_used,
+        evidence=evidence,
+        title=title,
+        subject=subject,
+        conversation_id=conversation_id,
+        assistant_message_id=(
+            saved_assistant_message["message_id"]
+            if saved_assistant_message
+            else None
+        ),
+    )
+
+@app.post("/api/feedback")
+async def feedback(
+    payload: FeedbackRequest,
+    user: AuthSession = Depends(require_auth),
+):
+    subject = subject_for_user(payload.subject, user)
+    feedback_payload = payload.model_dump()
+    feedback_payload["subject"] = subject
+    append_jsonl(settings.feedback_log_path_for(subject), feedback_payload)
+    return {"message": "反馈已保存，可用于后续整理为 LoRA / QLoRA 训练样本。"}
