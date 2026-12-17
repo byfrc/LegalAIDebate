@@ -40,7 +40,12 @@ switch ($Phase) {
         }
     }
     ollama {
-        Invoke-Setup "$root\OllamaSetup.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+        # Match the desktop's subprocess.run. Start-Process -Wait also waits
+        # for the tray app and service, which may stay alive after setup.
+        $installer = Start-Process "$root\OllamaSetup.exe" -ArgumentList '/SILENT /NORESTART' -PassThru
+        if (!$installer.WaitForExit(270000)) { throw 'Ollama installer did not exit' }
+        Write-Host "Ollama setup exit code: $($installer.ExitCode)"
+        if ($installer.ExitCode -ne 0) { throw 'Ollama setup failed' }
         $cli = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe"
         if (!(Test-Path $cli)) { throw 'Missing installed Ollama CLI' }
         $env:OLLAMA_HOST = '127.0.0.1:11565'
