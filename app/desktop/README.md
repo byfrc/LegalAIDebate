@@ -1,18 +1,20 @@
 # LegalAIDebate 独立窗口版
 
-Apple Silicon Mac 和 Windows 11 x64 的 v1.2 安装包内置 Python 运行时与 FastAPI 后端。双击 LegalAIDebate 后，AppKit 打开独立窗口，WKWebView 显示业务页面。首次启动可以在窗口中完成本地模型配置。
+Apple Silicon Mac 和 Windows 11 x64 的 v1.3.2 安装包内置 Python、FastAPI 和 Ollama 0.40.17 安装资源，使用 SQLite v8。升级或回退前请先备份业务目录。
 
-两个版本共用蓝白对话界面。新会话中央显示挥手说「Hi」的计小白，第一条消息出现后收起。输入框下方可切换四种模式，侧栏可搜索历史、管理辩体和打开知识库。
+两个版本共用蓝白对话界面。新会话默认进入法学学习，知识库支持按需下载法规与案例。联网选项、缓存清理及资料来源见[法律库使用说明](../../README.md#中国法律与案例)。新会话中央显示挥手说「Hi」的计小白，第一条消息出现后收起。输入框下方显示当前会话类型，侧栏可搜索历史、管理助教和打开知识库。
 
 ## 安装与升级
 
 1. 退出旧版 LegalAIDebate。0.1.5 关闭网页后可能仍在后台，可在「活动监视器」搜索 LegalAIDebate 并退出。保留现有 Ollama 服务。
-2. 打开 `dist/macos/LegalAIDebate-v1.2-arm64.dmg`。将 App 拖入应用程序目录，并从该目录打开。镜像内的 Applications 快捷方式指向系统应用程序目录。如果旧版在用户的「应用程序」目录，升级时选择原目录。
+2. 打开 `dist/macos/LegalAIDebate-v1.3.2-arm64.dmg`。将 App 拖入应用程序目录，并从该目录打开。镜像内的 Applications 快捷方式指向系统应用程序目录。如果旧版在用户的「应用程序」目录，升级时选择原目录。
 3. 新用户在窗口中设置管理员 `admin` 的密码，已有用户使用原账号。App 会检测 Ollama，尝试启动本机已有的服务，并检查模型。上次选择的模型可用时直接复用。首次运行时若已有默认的 `gemma4:12b`，会验证它能返回文字后直接使用。
 4. 可在模型选择器指定模型保存位置。下载前显示目标目录、预计大小和可用空间。Ollama v0.40.17 由安装包提供，macOS 在应用数据目录内展开并验证官方签名，Windows 运行内置的官方安装程序。指定目录后，应用通过独立的本机端口访问该目录，退出时关闭自己启动的专用服务。缺少的模型需联网下载。升级保留已保存的账号和模型，切换目录或卸载应用会保留模型文件。
 5. 失败时可重试、改选或点「稍后设置」进入登录页，读取已有资料和历史。在「LegalAIDebate → 选择本机模型…」可再次打开选择器。先保存当前工作，更换时会重启随包后端并要求重新登录。
 
-Windows 新用户直接运行 `dist/windows/LegalAIDebate-v1.2-windows-x64-setup.exe`。完整包已内置“正在打开工作台…”的启动修复。升级时先退出旧版，再用原 Windows 账号运行同一安装包。从「应用 → 选择本机模型…」更改目录。Windows 使用 WebView2，缺少该组件时需联网安装。Windows 首次设置仅确认模型支持本地文字对话，第一次发送消息时加载模型。检测阶段可点「先进入工作台」，之后从应用菜单恢复设置。0.1.9 会隐藏临时下载地址中的签名参数，短暂断线时最多自动重试两次。下载错误窗口中的「重试」会继续请求同一模型，保留所选目录。
+Windows 新用户直接运行 `dist/windows/LegalAIDebate-v1.3.2-windows-x64-setup.exe`。完整包已内置“正在打开工作台…”的启动修复。升级时先退出旧版，再用原 Windows 账号运行同一安装包。从「应用 → 选择本机模型…」更改目录。Windows 使用 WebView2，缺少该组件时需联网安装。Windows 首次设置仅确认模型支持本地文字对话，第一次发送消息时加载模型。检测阶段可点「先进入工作台」，之后从应用菜单恢复设置。0.1.9 会隐藏临时下载地址中的签名参数，短暂断线时最多自动重试两次。下载错误窗口中的「重试」会继续请求同一模型，保留所选目录。
+
+点击输入框下方的模型名称查看当前模型与对话设置。切换本机模型请使用应用菜单中的「选择本机模型…」。
 
 ### 可下载的模型
 
@@ -31,10 +33,11 @@ Windows 新用户直接运行 `dist/windows/LegalAIDebate-v1.2-windows-x64-setup
 
 ## 从源码构建
 
-在 Apple Silicon Mac 安装 Xcode Command Line Tools 和带 arm64 运行时的 Python 3.11。从仓库根目录执行以下命令。
+在 Apple Silicon Mac 安装 Xcode Command Line Tools 和 arm64 Python 3.11。Windows 构建另需预先准备交叉构建目录。构建无需服务商密钥。从仓库根目录执行相应脚本。
 
 ```sh
 bash app/desktop/build_macos.sh
+bash app/desktop/windows/build.sh
 ```
 
 脚本使用 `dist/desktop-build/` 中的独立环境，按锁定版本安装 Python 依赖，用 PyInstaller 冻结后端，用 Swift 编译窗口，最后生成 ad hoc 签名的 DMG 并验证签名和镜像。业务前端通过文件清单复制，包含本地 marked、DOMPurify、KaTeX、字体与许可证。构建不读取旧版 App 或打包机的业务数据库。0.1.5 临时构建目录内发现的 PyInstaller spec 和启动器仅用于确认 bundle ID、旧目录结构与账号格式。

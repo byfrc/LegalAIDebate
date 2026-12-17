@@ -65,6 +65,6 @@ cat /etc/ssl/cert.pem > "$work/cache/code-signing-roots.pem"
 openssl x509 -inform DER -in "$cert" >> "$work/cache/code-signing-roots.pem"
 osslsigncode verify -CAfile "$work/cache/code-signing-roots.pem" -in "$asset" > "$work/cache/ollama-signature.log"
 # Publish a complete installer atomically, including same-version repair builds.
-out="$root/dist/windows/LegalAIDebate-v1.2-windows-x64-setup.exe"
+out="$root/dist/windows/LegalAIDebate-v1.3.2-windows-x64-setup.exe"
 makensis -V2 "-DOUTPUT_FILE=$out.partial" -NOCD "$src/installer.nsi"
 mv -f "$out.partial" "$out"

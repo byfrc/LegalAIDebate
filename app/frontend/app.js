@@ -8,7 +8,7 @@ const state = {
 
   subject: "law",
 
-  mode:"qa",
+  mode:"study",
 
   language:"zh",
 
@@ -19,7 +19,7 @@ const state = {
   agents: [],
 
   messageCache: new Map(),
-  chatPending: false,
+  pendingReply: null,
   chatDrafts: new Map(),
 
 };
@@ -59,6 +59,7 @@ function renderImageDrafts(kind) {
     const image = document.createElement("img"); image.src = item.url; image.alt = item.file.name;
     const label = document.createElement("span"); label.textContent = item.error || (item.pending ? "上传中…" : item.file.name);
     const remove = document.createElement("button"); remove.type = "button"; remove.textContent = "×";
+    remove.disabled = kind === "chat" && state.pendingReply?.chat.id === state.active;
     remove.setAttribute("aria-label", "移除图片");
     remove.onclick = () => { if (item.id) apiFetch(`/images/${item.id}`, {method:"DELETE"}).catch(() => {});
       URL.revokeObjectURL(item.url); draftImages(kind).splice(index, 1); renderImageDrafts(kind); };
@@ -67,6 +68,7 @@ function renderImageDrafts(kind) {
 }
 
 async function addImageFiles(kind, files) {
+  if (kind === "chat" && state.pendingReply?.chat.id === state.active) return;
   const draft = draftImages(kind);
   const targetChatId = kind === "chat" ? getChat()?.id : null;
   if (kind === "agent") { agentBuilder.preview = null; $("#agentBuildPreview")?.classList.add("is-hidden"); }
@@ -103,247 +105,109 @@ async function addImageFiles(kind, files) {
 }
 
 
-/*语言切换*/
 const LANGUAGE_TEXT = {
-
   zh: {
-    my_agents:"我的辩体", library:"知识库", personal_workspace:"个人工作区", workspace_label:"辩论工作台", local_workspace:"本地工作区",
-    workspace_title:
-      "法学AI辩体工作台",
-
-    hero_title:
-      "让辩体 <em>理解你的法学资料</em>，陪你完成攻防",
-
-    demo_title:"推荐体验",
-
-    chip_rag:
-      "法学资料检索",
-
-    chip_chat:
-      "立论与反驳",
-
-    chip_plan:
-      "备赛方案",
-
-    chip_feedback:
-      "辩论复盘",
-
-
-    tab_qa:
-      "辩题研究",
-
-
-    tab_plan:
-      "备赛方案",
-
-
-    tab_quiz:
-      "辩论质询",
-
-
-    tab_coach:
-      "模拟对手",
-
-
-    assistant:
-      "法学AI辩体",
-
-    assistant_sub:
-      "已连接法学辩论资料库",
-
-    knowledge:
-      "辩论资料库管理",
-
-    placeholder:
-       "输入辩题、立场或对方观点，开始法学辩论训练…",
-
-    brand_name:
-       "法学 AI 辩体",
-      
-    brand_sub:
-       "RAG · 辩论 · Agent",
-      
-    new_chat:
-        "新建对话",
-
-    recent_chat:
-        "最近会话",
-
-    mode_qa:
-        "辩题研究",
-    
-    knowledge_title:
-        "知识库管理",
-    
-    select_material:
-        "选择辩论资料",
-
-    upload_desc:
-        "支持 TXT、MD、CSV、PDF、PPT、PPTX，单个文件不超过 30 MB。",
-
-    upload_button:
-        "上传并构建索引",
-
-    source_title:
-        "已入库资料",
-
-    knowledge_readonly:
-        "学生账号仅可查看资料，知识库上传由管理员完成。",
-
-    send:
-        "发送",
-
-    enter_send:
-        "Enter 发送",
-
-    shift_enter:
-        "Shift + Enter 换行",
-
-    privacy:
-        "你的资料不会被用于公共训练",
-      
-    kb_files:"知识库文件",
-
-    kb_chunks:"可检索片段",
-
-    learning_agent:"智能辩论体",
-
-    current_session:"当前会话",
-
-    rag_sources:"📚 知识来源",
-
-
+    brand_name: "法学学习助手", assistant: "法学学习助手", workspace_label: "法学学习工作台",
+    new_chat: "新建对话", recent_chat: "最近会话", my_agents: "我的助教", library: "知识库",
+    personal_workspace: "个人工作区", local_workspace: "本地工作区", enter_send: "Enter 发送",
+    study_heading: "今天想研究什么法律问题？", tab_study: "法学学习",
+    tab_qa: "辩题研究", tab_plan: "备赛方案", tab_quiz: "辩论质询", tab_coach: "模拟对手",
+    exit_agent: "退出当前助教", more_tasks: "更多任务", task_hint: "选择任务后，示例会添加到输入框。编辑后再发送。",
+    library_heading: "中国法律与案例", library_online: "允许联网获取", library_search: "查原文", library_clear: "清除缓存",
+    library_about: "启用检索后，对话会自动查找相关资料。联网只请求命中的公开文件，关闭后仅使用缓存。",
+    library_source: "Chinese Law Dataset · 第三方整理，引用前请到国家法律法规数据库或最高人民法院官网核实。",
+    knowledge_title: "知识库管理", select_material: "选择法学资料",
+    upload_desc: "支持 TXT、MD、CSV、PDF、PPT、PPTX，单个文件不超过 30 MB。上传前请隐去个人信息。",
+    upload_button: "上传并构建索引", source_title: "已入库资料",
+    knowledge_readonly: "学生账号仅可查看资料，知识库上传由管理员完成。",
+    kb_files: "知识库文件", kb_chunks: "可检索片段", learning_agent: "法学助教",
+    current_session: "当前会话", rag_sources: "📚 知识来源",
+    attach: "添加图片，上传前请隐去个人信息", settings: "模型与对话设置", account: "账号与语言", logout: "退出登录",
+    answer_limit: "回答上限（词元）",
+    answer_limit_hint: "最多 12,288 个词元。写 5,000 字以上的长文时，可将滑块拉到最右，并在提问中注明字数。实际篇幅取决于模型和上下文。",
+    stage: "法学对话", question: "法学问题", close: "关闭",
+    send: "发送消息", sending: "生成中…", mascot: "计小白挥手说 Hi",
   },
-
-
   en: {
-
-
-    workspace_title:
-      "Legal AI Debate Workspace",
-
-
-    hero_title:
-      "Turn legal materials into <em>stronger arguments</em>",
-
-    demo_title:"Recommended Experience",
-
-
-
-    chip_rag:
-      "Knowledge Retrieval",
-
-    chip_chat:
-      "Argument Development",
-
-    chip_plan:
-      "Debate Preparation",
-
-    chip_feedback:
-      "Debate Review",
-
-
-    tab_qa:
-      "Legal Debate Research",
-
-
-    tab_plan:
-      "Debate Preparation",
-
-
-    tab_quiz:
-      "Legal Cross-examination",
-
-
-    tab_coach:
-      "Debate Opponent",
-
-
-    assistant:
-      "Legal AI Debate",
-
-
-    assistant_sub:
-      "Connected to legal debate materials",
-
-
-    knowledge:
-      "Debate Materials",
-
-
-    placeholder:
-      "Enter a motion, position or opposing argument to begin debate training...",
-
-    brand_name:
-        "Legal AI Debate",
-
-    brand_sub:
-        "RAG · LoRA · Agent",
-
-    new_chat:
-        "New Chat",
-
-    recent_chat:
-        "Recent Conversations",
-
-    mode_qa:
-        "Legal Debate Research",
-      
-    knowledge_title:
-        "Knowledge Base",
-
-    select_material:
-        "Select Debate Materials",
-
-    upload_desc:
-        "Supports TXT, MD, CSV, PDF, PPT and PPTX files, up to 30 MB each.",
-
-    upload_button:
-        "Upload and Build Index",
-
-    source_title:
-        "Indexed Documents",
-
-    knowledge_readonly:
-        "Student accounts can view materials only. Knowledge base uploads are managed by administrators.",
-
-    send:
-        "Send",
-
-    enter_send:
-        "Press Enter to send",
-
-    shift_enter:
-        "Shift + Enter for new line",
-
-    privacy:
-        "Your data will not be used for public training",
-
-    kb_files:"Knowledge Files",
-
-    kb_chunks:"Retrievable Chunks",
-
-    learning_agent:"Debate Agent",
-
-    current_session:"Current Session",
-
-    rag_sources:"📚 Knowledge Sources",
-
-  }
-
+    brand_name: "Law Tutor", assistant: "Law Tutor", workspace_label: "Legal Studies",
+    new_chat: "New Chat", recent_chat: "Recent Chats", my_agents: "My Tutors", library: "Library",
+    personal_workspace: "Personal workspace", local_workspace: "Local workspace", enter_send: "Enter to send",
+    study_heading: "What would you like to explore?", tab_study: "Legal Studies",
+    tab_qa: "Motion Research", tab_plan: "Debate Preparation", tab_quiz: "Cross-examination", tab_coach: "Debate Opponent",
+    exit_agent: "Leave tutor", more_tasks: "More tasks", task_hint: "Select a task to add a prompt to your draft. Edit it before sending.",
+    library_heading: "Chinese laws and cases", library_online: "Allow downloads", library_search: "Look up", library_clear: "Clear cache",
+    library_about: "Chats with retrieval enabled automatically look up references. Only public files are requested. Turn off downloads to use cached documents only.",
+    library_source: "Chinese Law Dataset · Third-party collection. Check citations against the official national database or Supreme People's Court.",
+    knowledge_title: "Library", select_material: "Select legal materials",
+    upload_desc: "TXT, MD, CSV, PDF, PPT or PPTX, up to 30 MB per file. Redact personal information before uploading.",
+    upload_button: "Upload and index", source_title: "Indexed documents",
+    knowledge_readonly: "Students can view materials. Only administrators can upload documents.",
+    kb_files: "Files", kb_chunks: "Searchable passages", learning_agent: "Law Tutor",
+    current_session: "Current chat", rag_sources: "📚 Sources",
+    attach: "Attach images. Redact personal information before uploading.", settings: "Model and chat settings", account: "Account and language", logout: "Sign out",
+    answer_limit: "Reply limit (tokens)",
+    answer_limit_hint: "Up to 12,288 tokens. For long drafts, move the slider all the way right and specify the desired length in your prompt. Actual length depends on the model and context.",
+    stage: "Legal studies chat", question: "Legal question", close: "Close",
+    send: "Send message", sending: "Generating…", mascot: "Ji Xiaobai waving hello",
+  },
 };
-/*语言切换*/
+
+const STUDY_TASKS = [
+  { icon: "book-open",
+    zh: ["读懂法条", "适用条件、例外与法律效果", "请用通俗的语言解读以下条文，分别说明适用条件、例外与法律效果。请区分原文和解释。"],
+    en: ["Read a statute", "Conditions, exceptions and effects", "Explain the following provision in plain language. Distinguish its wording from interpretation and identify conditions, exceptions and legal effects."] },
+  { icon: "text-search",
+    zh: ["分析案例", "梳理事实、争点与证据", "请根据以下脱敏案例梳理时间线，区分已知事实和各方主张，列出争点及待补证据。"],
+    en: ["Analyze a case", "Facts, issues and evidence", "Build a timeline for this case. Separate verified facts from claims, identify the issues and list missing evidence."] },
+  { icon: "list-checks",
+    zh: ["练习答题", "逐题练习，作答后再讲解", "请围绕法律规则与法律原则出一道案例题。先只给题目，等我作答后再逐点点评。"],
+    en: ["Practice questions", "Answer first, then get feedback", "Give me one case question about legal rules and principles. Wait for my answer before offering feedback."] },
+  { icon: "square-pen",
+    zh: ["修改文稿", "检查论证、用词与引注", "请保留我的原意，逐段检查以下文稿的论证和用词，说明修改理由，标出需要补充或核实的引注。"],
+    en: ["Review a draft", "Reasoning, language and citations", "Review my draft without changing its meaning. Explain suggested edits to the reasoning and wording, and flag citations that need verification."] },
+  { icon: "scale",
+    zh: ["辨析概念", "比较定义与适用边界", "请比较以下两个法学概念，并用一组简短的假设情境说明区别。"],
+    en: ["Compare concepts", "Definitions and boundaries", "Compare these legal concepts and illustrate the distinction with brief hypothetical examples."] },
+  { icon: "file-text",
+    zh: ["审阅合同", "核对权利义务与表述", "请从学习角度审阅这份脱敏合同，按条款整理权利义务、歧义和待确认事项。"],
+    en: ["Review a contract", "Rights, duties and ambiguities", "For study purposes, review this redacted contract clause by clause. Identify rights, duties, ambiguities and open questions."] },
+  { icon: "search",
+    zh: ["研究选题", "细化问题与检索思路", "请帮我将以下论文方向缩小为可研究的问题，列出检索关键词和需要核对的资料类型。"],
+    en: ["Plan research", "Questions and search terms", "Narrow my topic to a research question and suggest search terms and types of sources to check."] },
+  { icon: "layout-grid",
+    zh: ["整理证据", "对照待证事实与材料", "请根据以下材料制作证据表，按待证事实、现有材料、来源和证据缺口列示。未知信息请留空。"],
+    en: ["Map evidence", "Link facts and sources", "Create a table of facts to prove, available evidence, sources and gaps. Leave unknown details blank."] },
+];
+
+function renderStudyTasks() {
+  function taskButton(task) {
+    const [name, description, prompt] = task[state.language];
+    const button = document.createElement("button");
+    button.type = "button";
+    button.innerHTML = `<svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-${task.icon}"></use></svg>
+      <span><strong>${esc(name)}</strong><small>${esc(description)}</small></span>`;
+    button.onclick = () => {
+      $("#taskDialog").close();
+      const input = $("#userInput");
+      input.value += (input.value ? "\n\n" : "") + prompt + "\n";
+      updateComposer();
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    };
+    return button;
+  }
+  $("#allTasks").replaceChildren(...STUDY_TASKS.map(taskButton));
+  $("#studyShortcuts").replaceChildren(...STUDY_TASKS.slice(0, 4).map(taskButton));
+}
 
 const SUBJECT_COPY = {
   zh: {
     law: {
-      switch_label: "法学AI辩体",
-      full_name: "法学AI辩体",
-      knowledge_label: "法学辩论资料库",
-      assistant_sub: "已连接法学辩论资料库",
-      hero_kicker: "法学辩论 · 已开启私域资料增强",
-      welcome_title: "今天准备哪一个辩题？",
+      switch_label: "法学学习",
+      knowledge_label: "法学资料库",
       placeholders: {
+        study: "提出问题，或粘贴法条、案例与文稿…",
+        custom: "向当前助教提问…",
         qa: "输入辩题，或提出你的问题…",
         learning_path: "例如：帮我制定一周法学辩论备赛方案，包含立论、质询和复盘。",
         quiz: "例如：针对对方关于比例原则的观点，生成 5 个递进式质询问题。",
@@ -353,13 +217,11 @@ const SUBJECT_COPY = {
   },
   en: {
     law: {
-      switch_label: "Legal AI Debate",
-      full_name: "Legal AI Debate",
-      knowledge_label: "Legal Debate Materials",
-      assistant_sub: "Connected to legal debate materials",
-      hero_kicker: "Legal debate · Private materials enabled",
-      welcome_title: "Which motion are you preparing today?",
+      switch_label: "Legal Studies",
+      knowledge_label: "Legal materials",
       placeholders: {
+        study: "Ask a legal question or paste a statute, case or draft…",
+        custom: "Ask your tutor…",
         qa: "For example: map the key arguments for both sides of AI-generated content copyright ownership.",
         learning_path: "For example: create a one-week legal debate preparation plan with cases and cross-examination.",
         quiz: "For example: generate 5 escalating cross-examination questions about proportionality.",
@@ -416,7 +278,7 @@ function updateComposerPlaceholder() {
     return;
   }
 
-  textarea.placeholder = placeholders[state.mode] || placeholders.qa || "";
+  textarea.placeholder = placeholders[state.mode] || placeholders.study || "";
 }
 
 function cacheConversation(chat) {
@@ -489,7 +351,6 @@ function selectChat(chat) {
   state.currentAgent = chat.agent_config;
   $("#usePublicKnowledge").checked = Boolean(chat.use_public_knowledge);
   closeSidebar();
-  setMenu(false);
   cacheConversation(chat);
   setMode(chat.agent_id ? "custom" : chat.agent_mode);
   renderHistory();
@@ -539,8 +400,12 @@ function clearAuth(message = "") {
   $("#historyQuery").value = "";
   $("#historyMatches").replaceChildren();
   closeSidebar();
-  setMenu(false);
+  $("#libraryQuery").value = "";
+  $("#libraryResults").replaceChildren();
+  state.pendingReply?.controller.abort();
+  state.pendingReply = null;
   state.auth = null;
+  state.currentAgent = null;
   state.active = null;
   state.chats = [];
   state.messageCache.clear();
@@ -574,9 +439,7 @@ async function submitLogin(event) {
 
   const username = $("#loginUsername").value.trim();
   const password = $("#loginPassword").value;
-  const subject = document.querySelector(
-    'input[name="subject"]:checked',
-  )?.value || "law";
+  const subject = "law";
   const button = $("#loginBtn");
 
   if (!username || !password) {
@@ -609,7 +472,7 @@ async function submitLogin(event) {
     showLogin(error.message);
   } finally {
     button.disabled = false;
-    button.textContent = "登录并进入辩论空间 →";
+    button.textContent = "登录并进入工作台 →";
   }
 }
 
@@ -618,7 +481,7 @@ function setAuthMode(mode) {
   $("#loginForm").classList.toggle("is-hidden", registering);
   $("#registerForm").classList.toggle("is-hidden", !registering);
   $("#showRegisterBtn").classList.toggle("is-hidden", registering);
-  $("#authTitle").textContent = registering ? "注册法学辩论平台" : "登录法学辩论平台";
+  $("#authTitle").textContent = registering ? "注册学习账号" : "登录学习工作台";
   $("#loginError").textContent = "";
   $("#registerError").textContent = "";
 }
@@ -674,64 +537,62 @@ function logout() {
   clearAuth();
   $("#loginForm").reset();
   $("#registerForm").reset();
-  document.querySelector('input[name="subject"][value="law"]').checked = true;
   state.subject = "law";
-  state.mode = "qa";
-  setMode("qa");
+  setMode("study");
 
   changeLanguage("zh");
 }
 
 
-/*语言切换函数*/
-function changeLanguage(lang){
-
-    state.language = lang;
-
-
-    document
-    .querySelector("#zhBtn")
-    .classList.toggle(
-        "active",
-        lang==="zh"
-    );
-
-
-    document
-    .querySelector("#enBtn")
-    .classList.toggle(
-        "active",
-        lang==="en"
-    );
-
-
-    // 修改所有带 data-i18n 的文字
-    document
-    .querySelectorAll("[data-i18n]")
-    .forEach((element)=>{
-
-        const key = element.dataset.i18n;
-
-        if(LANGUAGE_TEXT[lang][key]){
-
-            element.innerHTML =
-            LANGUAGE_TEXT[lang][key];
-
-        }
-
-    });
-    updateSubjectChrome();
-    updateComposerPlaceholder();
-    updateModeTitle();
-    renderHistory();
-    renderMessages();
+function changeLanguage(lang) {
+  state.language = lang;
+  const copy = LANGUAGE_TEXT[lang];
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  $("#libraryQuery").placeholder = lang === "zh" ? "民法典第577条、指导案例1号或公报案名" : "Chinese statute, article or case title";
+  $("#libraryQuery").setAttribute("aria-label", $("#libraryQuery").placeholder);
+  document.title = copy.brand_name + " v1.3.2 · " + copy.workspace_label;
+  $("#zhBtn").classList.toggle("active", lang === "zh");
+  $("#enBtn").classList.toggle("active", lang === "en");
+  document.querySelectorAll("[data-i18n]").forEach((element) => {
+    element.textContent = copy[element.dataset.i18n];
+  });
+  $("#stage").setAttribute("aria-label", copy.stage);
+  $("#userInput").setAttribute("aria-label", copy.question);
+  document.querySelectorAll(".wd-head .icon-btn, #closeKnowledgeBtn, #closeAgentsBtn").forEach(button => {
+    button.setAttribute("aria-label", copy.close);
+  });
+  for (const [selector, text] of [["#attach", copy.attach], ["#accountBtn", copy.account], ["#settingsBtn", copy.settings], ["#modelInfo", copy.settings]]) {
+    $(selector).setAttribute("aria-label", text);
+    $(selector).title = text;
+  }
+  $("#sendBtn").setAttribute("aria-label", copy.send);
+  $("#stopReply").title = lang === "zh" ? "停止生成" : "Stop generating";
+  $("#stopReply").setAttribute("aria-label", $("#stopReply").title);
+  $("#sendBtn").title = copy.send;
+  $("#moreTasks").title = copy.more_tasks;
+  $(".empty-mascot").alt = copy.mascot;
+  renderStudyTasks();
+  updateSubjectChrome();
+  updateComposerPlaceholder();
+  updateModeTitle();
+  renderHistory();
+  renderMessages();
 }
 
+// Old conversations retain their original mode. New conversations always start in study.
+const modeLabels = {
+  study: ["tab_study", "book-open"],
+  qa: ["tab_qa", "scale"],
+  learning_path: ["tab_plan", "list-checks"],
+  quiz: ["tab_quiz", "messages-square"],
+  coach: ["tab_coach", "swords"],
+  custom: ["learning_agent", "blocks"],
+};
+
 function updateModeTitle() {
-  const selected = document.querySelector(`#modeMenu [data-mode="${state.mode}"]`);
-  $("#modeHeading").textContent = state.currentAgent?.name || selected?.textContent.trim() || "";
-  const sourceIcon = selected?.querySelector("use")?.getAttribute("href") || "./workspace/icons.svg#i-blocks";
-  $("#modeBtn use").setAttribute("href", sourceIcon);
+  const [key, icon] = modeLabels[state.mode];
+  $("#modeHeading").textContent = state.currentAgent?.name || LANGUAGE_TEXT[state.language][key];
+  $(".mode-label use").setAttribute("href", "./workspace/icons.svg#i-" + icon);
 }
 
 /*语言切换函数*/
@@ -1009,16 +870,13 @@ $("#agentWorkspaceToggle").onclick = () => {
 };
 
 function setMode(mode) {
-
-
-  if (!["qa", "learning_path", "quiz", "coach", "custom"].includes(mode)) mode = "qa";
+  if (!Object.hasOwn(modeLabels, mode)) mode = "study";
+  $("#studyIntro").hidden = mode !== "study";
+  $("#moreTasks").hidden = mode !== "study";
   state.mode = mode;
   const customAgent = mode === "custom";
 
   $("#appShell")?.classList.toggle("custom-agent", customAgent);
-  document.querySelectorAll("#modeMenu [data-mode]").forEach((button) => {
-    button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
-  });
   updateComposerPlaceholder();
   updateModeTitle();
   renderActiveWorkspace();
@@ -1057,10 +915,10 @@ function renderHistory() {
     titleButton.type = "button";
     titleButton.className = "history-title";
     const title = document.createElement("span");
-    title.textContent = chat.title || "新对话";
+    title.textContent = chat.title && chat.title !== "新对话" ? chat.title : (state.language === "zh" ? "新对话" : "New chat");
     titleButton.innerHTML = '<svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-message-square"></use></svg>';
     titleButton.append(title);
-    titleButton.title = chat.title || "新对话";
+    titleButton.title = title.textContent;
 
     titleButton.onclick = async () => {
       try {
@@ -1195,6 +1053,10 @@ async function downloadConversation(chat, format = "markdown") {
 
 
 async function removeConversation(chat) {
+  if (state.pendingReply?.chat.id === chat.id) {
+    alert("请先停止生成，再删除此会话。");
+    return;
+  }
   const title = chat.title || "这个会话";
 
   const confirmed = window.confirm(
@@ -1229,7 +1091,7 @@ async function removeConversation(chat) {
     if (state.chats.length > 0) {
       await openConversation(state.chats[0].id);
     } else {
-      await newChat("qa");
+      await newChat();
     }
   } else {
     renderHistory();
@@ -1237,12 +1099,10 @@ async function removeConversation(chat) {
 }
 
 
-function evidenceHtml(items = []) {
-  if (!items.length) {
-    return "";
-  }
-
-  return `
+function evidenceHtml(items = [], notice = "") {
+  const hint = notice ? `<p class="library-notice">${esc(notice)}</p>` : "";
+  if (!items.length) return hint;
+  return `${hint}
     <details>
       <summary data-i18n="rag_sources">查看本轮 RAG 候选资料（${items.length} 条）</summary>
       <small>按词汇相似度检索，仅供核查；命中不代表法律适用或现行有效。</small>
@@ -1251,7 +1111,7 @@ function evidenceHtml(items = []) {
           (item) => `
             <div class="evidence">
               <small>
-                ${item.knowledge_scope === "agent" ? "Agent 专属" : "平台公共"} ·
+                ${item.knowledge_scope === "agent" ? "Agent 专属" : item.knowledge_scope === "library" ? "法律与案例" : "平台公共"} ·
                 ${esc(item.source_file)}
                 ${item.location ? ` · ${esc(item.location)}` : ""}
                 ${item.jurisdiction ? ` · 法域：${esc(item.jurisdiction)}` : ""}
@@ -1490,7 +1350,7 @@ function bindQualityActions() {
 }
 
 
-function renderMessages() {
+function renderMessages(follow = true) {
   const chat = getChat();
 
   messagesBox.hidden = !chat?.messages?.length;
@@ -1507,8 +1367,9 @@ function renderMessages() {
           </span>
           <div class="bubble" data-message-content></div>
           ${
+            message.pending ? '<div class="reply-progress" role="status"></div>' :
             message.role === "assistant"
-              ? `${evidenceHtml(message.evidence || [])}${qualityFeedbackHtml(message)}`
+              ? `${replyStats(message)}${evidenceHtml(message.evidence || [], message.library_notice)}${qualityFeedbackHtml(message)}`
               : ""
           }
         </section>
@@ -1569,7 +1430,8 @@ function renderMessages() {
   });
 
   bindQualityActions();
-  $("#stage").scrollTop = $("#stage").scrollHeight;
+  if (state.pendingReply?.chat.id === chat.id) paintReply(state.pendingReply, true);
+  if (follow) $("#stage").scrollTop = $("#stage").scrollHeight;
 }
 
 function addMessage(message) {
@@ -1637,7 +1499,7 @@ function renderAgents() {
 function fillAgentFields(fields) {
   $("#agentName").value = fields?.name || "";
   $("#agentDescription").value = fields?.description || "";
-  $("#agentRole").value = fields?.role || "法学辩论教练";
+  $("#agentRole").value = fields?.role || "法学学习助手";
   $("#agentInstructions").value = fields?.instructions || "";
   $("#agentStyle").value = fields?.response_style || "";
   $("#agentPublicDefault").checked = Boolean(fields?.use_public_knowledge_default);
@@ -1728,7 +1590,7 @@ function showAgentEditor(agent = null, draft = null, versions = []) {
   const published = versions.find((item) => item.version_id === agent?.published_version_id);
   fillAgentFields(draft?.spec || published?.spec || agent);
   agentEditor.baseline = agentFormSnapshot();
-  $("#agentFormHeading").textContent = agent ? "编辑 Agent" : "新建 Agent";
+  $("#agentFormHeading").textContent = agent ? "编辑助教" : "新建助教";
   $("#agentFormStatus").textContent = draft ? `正在编辑草稿 v${draft.version_number}`
     : agent?.published_version_id ? `当前发布版本 v${agent.published_version_number}` : "尚未发布";
   $("#agentVersionPane").classList.toggle("is-hidden", !agent);
@@ -1781,14 +1643,14 @@ function configureAgentBuilder(agent, versions) {
   const editing = Boolean(agent);
   agentBuilder.baseVersions = versions || [];
   $("#agentBuilderPane").classList.remove("is-hidden");
-  $("#agentBuilderHeading").textContent = editing ? "用一句话修改辩体" : "用一句话制作辩体";
+  $("#agentBuilderHeading").textContent = editing ? "用一句话修改助教" : "用一句话制作助教";
   $("#agentBuildPreviewHeading").textContent = editing ? "修改方案 · 尚未保存" : "生成方案 · 尚未保存";
   $("#agentBuilderSteps").textContent = editing
     ? "选择版本 → 预览页面变化 → 保存新版" : "描述需求 → 试用页面 → 保存草稿";
-  $("#agentBuildPromptLabel").textContent = editing ? "你希望怎样修改这个辩体？" : "你希望这个辩体怎样帮助你？";
+  $("#agentBuildPromptLabel").textContent = editing ? "你希望怎样修改这个助教？" : "你希望这个助教怎样帮助你？";
   $("#agentBuildPrompt").placeholder = editing
-    ? "例如：保留原来的辩题页面，增加可保存和查看立论稿的按钮；只调整相关页面和操作，其他配置保持不变。"
-    : "例如：制作一个法学辩论工作台，填写辩题和立场后生成立论稿，能保存草稿、检索资料并导出 Markdown。";
+    ? "例如：保留原有页面，增加保存和查看案例笔记的按钮，其他配置保持不变。"
+    : "例如：帮我精读判决书，先整理案情，再逐项核对争点和裁判理由。";
   $("#agentBuilderHint").textContent = editing
     ? "已有工作台会按描述增量修改。试用新页面并检查变更后，可保存为新版本。"
     : "生成后可试用页面、检查可用操作和待扩展能力；采用并发布后，页面可在新会话调用已声明操作。";
@@ -1928,7 +1790,7 @@ function renderAgentBuildPreview(data) {
   }
   const fields = document.createElement("dl");
   const labels = {
-    name: "名称", description: "简介", role: "辩论角色",
+    name: "名称", description: "简介", role: "助教角色",
     instructions: "专属指令", response_style: "回答风格", use_public_knowledge_default: "默认参考公共知识库", workspace: "专属工作台页面",
   };
   Object.entries(labels).forEach(([field, label]) => {
@@ -1984,7 +1846,7 @@ async function generateAgentPreview(event) {
   const prompt = $("#agentBuildPrompt").value.trim();
   const images = [...draftImages("agent")];
   if (!prompt && !images.length) {
-    $("#agentBuildStatus").textContent = "请先描述你想要的辩体。";
+    $("#agentBuildStatus").textContent = "请先描述你想要的助教。";
     $("#agentBuildPrompt").focus();
     return;
   }
@@ -2379,6 +2241,10 @@ async function loadConversationList(subject = state.subject) {
 }
 
 async function openConversation(conversationId) {
+  if (state.pendingReply?.chat.id === conversationId) {
+    selectChat(state.pendingReply.chat);
+    return;
+  }
   const response = await apiFetch(`/conversations/${conversationId}`);
 
   if (!response.ok) {
@@ -2391,7 +2257,7 @@ async function openConversation(conversationId) {
     id: detail.conversation_id,
     subject: detail.subject || state.subject,
     title: detail.title,
-    agent_mode: detail.agent_mode || "qa",
+    agent_mode: detail.agent_mode || "study",
     agent_id: detail.agent_id || null,
     agent_config: detail.agent_config || null,
     use_public_knowledge: Boolean(detail.use_public_knowledge),
@@ -2419,9 +2285,7 @@ async function openConversation(conversationId) {
   selectChat(chat);
 }
 
-async function newChat(builtInMode = null) {
-  const current = getChat();
-  const agentId = builtInMode ? null : (current?.agent_id || null);
+async function newChat() {
   const response = await apiFetch(`/conversations`, {
     method: "POST",
     headers: {
@@ -2429,10 +2293,8 @@ async function newChat(builtInMode = null) {
     },
     body: JSON.stringify({
       title: "新对话",
-      agent_mode: builtInMode || state.mode,
+      agent_mode: "study",
       subject: state.subject,
-      agent_id: agentId,
-      use_public_knowledge: agentId ? Boolean(current?.use_public_knowledge) : null,
     }),
   });
 
@@ -2462,8 +2324,73 @@ async function newChat(builtInMode = null) {
   return chat;
 }
 
+function replyStats(message) {
+  if (!message.message_id || (!message.elapsed && message.content.length < 1000)) return "";
+  const count = (message.content.match(/\p{Script=Han}/gu) || []).length;
+  const size = state.language === "zh" && count ? count + " 个汉字" : message.content.length + " characters";
+  return '<div class="reply-progress">' + size + (message.elapsed ? " · " + message.elapsed + "s" : "") + '</div>';
+}
+
+function nearEnd() {
+  const stage = $("#stage");
+  return stage.scrollHeight - stage.clientHeight - stage.scrollTop < 72;
+}
+
+function paintReply(turn, force = false) {
+  if (turn !== state.pendingReply || state.active !== turn.chat.id) return;
+  const status = messagesBox.querySelector('.reply-progress[role="status"]');
+  if (!status) return;
+  const text = turn.reply.content;
+  const follow = nearEnd();
+  if (force || turn.rendered !== text) {
+    status.previousElementSibling.innerHTML = renderText(text);
+    turn.rendered = text;
+    turn.count = (text.match(/\p{Script=Han}/gu) || []).length;
+    status.classList.toggle("thinking", !text);
+  }
+  const seconds = Math.floor((performance.now() - turn.start) / 1000);
+  const label = state.language === "zh"
+    ? (!text ? "正在思考…" : "正在生成 · " + turn.count + " 个汉字")
+    : (!text ? "Thinking…" : "Generating · " + text.length + " characters");
+  const next = label + " · " + seconds + "s";
+  if (status.textContent !== next) status.textContent = next;
+  if (follow) $("#stage").scrollTop = $("#stage").scrollHeight;
+}
+
+// HTTP chunks can split UTF-8 characters and individual JSON records.
+async function readReply(response, turn) {
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(typeof data.detail === "string" ? data.detail : "模型请求失败。");
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const lines = buffer.split("\n");
+      buffer = done ? "" : lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.type === "error") throw new Error(event.detail || "模型请求失败。");
+        if (event.type === "delta") turn.reply.content += event.text;
+        if (event.type === "done" && typeof event.answer === "string") return event;
+      }
+      if (done) throw new Error("连接中断，未收到完整回答。");
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+$("#stopReply").onclick = () => state.pendingReply?.controller.abort();
+
+
 async function send() {
-  if (state.chatPending) return;
+  if (state.pendingReply) return;
   const input = $("#userInput");
   const raw = input.value.trim();
   const chat = getChat();
@@ -2485,17 +2412,18 @@ async function send() {
   const userMessage = { role: "user", content: raw, images: submittedImages.map((item) => ({image_id: item.id})) };
   input.value = "";
 
-  chat.messages.push(userMessage);
+  const reply = { role: "assistant", content: "", pending: true };
+  const turn = { chat, reply, start: performance.now(), controller: new AbortController() };
+  state.pendingReply = turn;
+  chat.messages.push(userMessage, reply);
+  cacheConversation(chat);
   renderMessages();
-
-  const button = $("#sendBtn");
-  state.chatPending = true;
-  button.disabled = true;
-  button.setAttribute("aria-busy", "true");
-  button.setAttribute("aria-label", "生成中…");
+  renderImageDrafts("chat");
+  const timer = setInterval(() => paintReply(turn), 90);
 
   try {
-    const response = await apiFetch(`/chat`, {
+    const response = await apiFetch("/chat?stream=true", {
+      signal: turn.controller.signal,
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -2521,21 +2449,21 @@ async function send() {
       }),
     });
 
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.detail || "模型请求失败。");
-    }
-
+    const data = await readReply(response, turn);
+    if (turn !== state.pendingReply) return;
+    const follow = nearEnd();
     chat.title = data.title || chat.title;
     chat.agent_mode = submittedMode;
     chat.subject = data.subject || chat.subject || submittedSubject;
 
-    chat.messages.push({
+    Object.assign(reply, {
+      pending: false,
+      elapsed: Math.max(1, Math.round((performance.now() - turn.start) / 1000)),
       message_id: data.assistant_message_id || null,
       role: "assistant",
       content: data.answer,
       evidence: data.evidence || [],
+      library_notice: [data.library_notice, data.truncated ? "本次回答已达到模型长度限制，可发送“继续”补全。" : ""].filter(Boolean).join(" "),
       model_used: data.model_used || null,
       quality_feedback: null,
     });
@@ -2548,35 +2476,38 @@ async function send() {
       renderImageDrafts("chat");
     }
 
-    if (state.active === chat.id) renderMessages();
+    if (state.active === chat.id) renderMessages(follow);
     try {
       await loadConversationList(submittedSubject);
     } catch {
       renderHistory();
     }
   } catch (error) {
-    chat.messages = chat.messages.filter((item) => item !== userMessage);
+    if (turn !== state.pendingReply || !state.chats.some(item => item.id === chat.id)) return;
+    const stopped = turn.controller.signal.aborted;
+    const interrupted = Boolean(reply.content);
+    const message = stopped ? "已停止生成" : error.message || "模型请求失败";
+    if (interrupted) {
+      reply.pending = false;
+      reply.library_notice = message + "。以上为未完成片段，仅在当前页面保留，未写入历史。";
+    } else {
+      chat.messages = chat.messages.filter(item => item !== userMessage && item !== reply);
+      if (!stopped) chat.messages.push({ role: "assistant", content: message + " 输入已保留，可重试。" });
+    }
     cacheConversation(chat);
     if (state.active === chat.id) {
       input.value = input.value ? `${submittedText}\n\n${input.value}` : submittedText;
       input.focus();
-      renderMessages();
+      renderMessages(nearEnd());
     } else {
       state.chatDrafts.set(chat.id, submittedText);
     }
-    const message = error.message || "模型请求失败。";
-    const friendly = /超时|timeout/i.test(message)
-      ? "模型响应超时，输入已保留，可以稍后重试。"
-      : `模型调用失败：${message}。输入已保留，可以修改后重试。`;
-    if (state.active === chat.id) {
-      chat.messages.push({ role: "assistant", content: friendly, evidence: [] });
-      renderMessages();
-    }
   } finally {
-    state.chatPending = false;
-    button.removeAttribute("aria-busy");
-    button.setAttribute("aria-label", "发送消息");
-    updateComposer();
+    clearInterval(timer);
+    if (state.pendingReply === turn) {
+      state.pendingReply = null;
+      renderImageDrafts("chat");
+    }
   }
 }
 
@@ -2603,11 +2534,69 @@ async function refreshStatus() {
   }
 }
 
+function renderLibrary(info) {
+  $("#libraryOnline").checked = info.online;
+  const size = (info.bytes / 1048576).toFixed(2);
+  const limit = info.limit / 1048576;
+  $("#libraryStatus").textContent = state.language === "zh"
+    ? `目录 ${info.titles} 份 · 已缓存 ${info.count} 份 · ${size} / ${limit} MB`
+    : `${info.titles} titles · ${info.count} cached · ${size} / ${limit} MB`;
+  $("#clearLibrary").disabled = !info.count;
+}
+
+async function libraryRequest(method, suffix, body) {
+  const owner = state.auth;
+  const output = $("#libraryResults");
+  const controls = [$("#libraryOnline"), $("#clearLibrary"), $("#libraryForm button")];
+  const previous = controls.map(el => el.disabled);
+  controls.forEach(el => { el.disabled = true; });
+  output.textContent = state.language === "zh" ? "正在读取…" : "Loading…";
+  try {
+    const response = await apiFetch("/knowledge/library" + suffix, {
+      method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    if (owner !== state.auth) return;
+    output.textContent = data.notice || "";
+    for (const item of data.evidence || []) {
+      const row = document.createElement("div");
+      row.className = "evidence";
+      const label = document.createElement("small");
+      label.textContent = [item.source_file, item.location, item.source, item.effective_date && ("生效 " + item.effective_date)].filter(Boolean).join(" · ");
+      row.append(label, document.createTextNode(item.text));
+      output.append(row);
+    }
+    output.scrollTop = 0;
+    previous[1] = !(data.library || data).count;
+    renderLibrary(data.library || data);
+  } catch {
+    if (owner !== state.auth) return;
+    if (method === "PUT") $("#libraryOnline").checked = !body.online;
+    output.textContent = state.language === "zh" ? "操作未完成，请重试。" : "Request failed. Try again.";
+  } finally {
+    controls.forEach((el, i) => { el.disabled = previous[i]; });
+  }
+}
+
+$("#libraryForm").onsubmit = event => {
+  event.preventDefault();
+  const query = $("#libraryQuery").value.trim();
+  if (query) libraryRequest("POST", "/search", { query });
+};
+$("#libraryOnline").onchange = event => libraryRequest("PUT", "", { online: event.target.checked });
+$("#clearLibrary").onclick = () => {
+  if (confirm(state.language === "zh" ? "清除当前账号下载的法律与案例？本地上传资料及历史消息会保留。" : "Clear downloaded legal texts? Uploads and chats will be kept.")) {
+    libraryRequest("DELETE", "/cache");
+  }
+};
+
 async function refreshKnowledge() {
   const response = await apiFetch(
     `/knowledge/status?subject=${encodeURIComponent(state.subject)}`,
   );
   const data = await response.json();
+  renderLibrary(data.library);
   const copy = getSubjectCopy();
   const emptyText =
     state.language === "zh"
@@ -2623,7 +2612,7 @@ async function refreshKnowledge() {
 
 $("#newChatBtn").onclick = async () => {
   try {
-    await newChat("qa");
+    await newChat();
     $("#userInput").focus();
   } catch (error) {
     alert(`创建新对话失败：${error.message}`);
@@ -2658,7 +2647,7 @@ $("#myAgentsBtn").onclick = async () => {
 
 $("#exitAgentBtn").onclick = async () => {
   try {
-    await newChat("qa");
+    await newChat();
   } catch (error) {
     alert(`返回默认 Agent 失败：${error.message}`);
   }
@@ -2906,7 +2895,13 @@ function updateComposer() {
   input.style.height = "auto";
   input.style.height = Math.max(24, Math.min(input.scrollHeight, 112)) + "px";
   const images = draftImages("chat");
-  $("#sendBtn").disabled = state.chatPending || !getChat() ||
+  const busy = Boolean(state.pendingReply);
+  const canStop = busy && state.pendingReply.chat.id === state.active;
+  $("#stopReply").hidden = !canStop;
+  $("#sendBtn").hidden = canStop;
+  $("#attach").disabled = canStop;
+  $("#exitAgentBtn").disabled = busy || !getChat();
+  $("#sendBtn").disabled = busy || !getChat() ||
     (!input.value.trim() && !images.length) || images.some((item) => item.pending || item.error);
 }
 
@@ -2925,42 +2920,15 @@ $("#topK").oninput = (event) => {
 };
 
 $("#maxTokens").oninput = (event) => {
-  $("#maxTokensValue").textContent = event.target.value;
+  $("#maxTokensValue").textContent = Number(event.target.value).toLocaleString("en-US");
 };
 
-function setMenu(open) {
-  $("#modeMenu").hidden = !open;
-  $("#modeBtn").setAttribute("aria-expanded", String(open));
-}
-$("#modeBtn").onclick = () => {
-  setMenu($("#modeMenu").hidden);
-  if (!$("#modeMenu").hidden) {
-    const selected = $("#modeMenu [aria-pressed='true']") || $("#modeMenu button");
-    selected.focus();
-  }
-};
-document.querySelectorAll("#modeMenu [data-mode]").forEach((button) => {
-  button.onclick = async () => {
-    setMenu(false);
-    if (getChat()?.agent_id) {
-      try { await newChat(button.dataset.mode); } catch (error) { alert(error.message); }
-    } else setMode(button.dataset.mode);
-    $("#userInput").focus();
-  };
-});
-document.addEventListener("click", (event) => {
-  if (!event.target.closest(".popover-anchor")) setMenu(false);
-});
-$(".popover-anchor").addEventListener("focusout", (event) => {
-  if (!event.currentTarget.contains(event.relatedTarget)) setMenu(false);
-});
+$("#moreTasks").onclick = () => $("#taskDialog").showModal();
 document.addEventListener("keydown", (event) => {
   if (!state.auth || document.querySelector("dialog[open]") || event.isComposing) return;
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
     event.preventDefault();
     $("#newChatBtn").click();
-  } else if (event.key === "Escape" && !$("#modeMenu").hidden) {
-    setMenu(false); $("#modeBtn").focus();
   } else if (event.key === "Escape" && $("#appShell").classList.contains("mobile-open")) {
     toggleSidebar(false);
   }
@@ -3033,7 +3001,7 @@ $("#uploadForm").onsubmit = async (event) => {
     alert(`上传失败：${error.message}`);
   } finally {
     button.disabled = false;
-    button.textContent = "上传并重建索引";
+    button.textContent = LANGUAGE_TEXT[state.language].upload_button;
   }
 };
 
@@ -3074,7 +3042,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   changeLanguage("en");
   };
     
-  setMode("qa");
+  setMode("study");
   changeLanguage("zh");
 
 

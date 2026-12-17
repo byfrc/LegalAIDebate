@@ -476,7 +476,7 @@ def init_db(db_path: Path, legacy_owner_username: str = "admin") -> bool:
 def create_conversation(
     db_path: Path,
     title: str = "新对话",
-    agent_mode: str = "qa",
+    agent_mode: str = "study",
     subject: str = "law",
     username: str = "admin",
     agent_id: str | None = None,

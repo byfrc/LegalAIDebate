@@ -18,10 +18,10 @@ class SubjectSpec:
 SUBJECT_SPECS: dict[str, SubjectSpec] = {
     "law": SubjectSpec(
         key="law",
-        label_zh="法学AI辩体",
-        label_en="Legal AI Debate",
-        description_zh="面向法学生的法学辩论赛智能辩论体",
-        description_en="AI debate partner for law students",
+        label_zh="法学学习",
+        label_en="Legal Studies",
+        description_zh="法学理论、规范研读、案例分析、研究写作与实践训练",
+        description_en="Legal concepts, statutes, case analysis, research, writing and practice",
     ),
 }
 

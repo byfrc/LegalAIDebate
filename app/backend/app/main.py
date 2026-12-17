@@ -5,10 +5,12 @@ import asyncio
 import math
 import re
 import shutil
+from contextlib import suppress
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import httpx
 
@@ -66,8 +68,9 @@ from .conversation_store import (
 )
 from .workspace_store import delete_record as delete_workspace_record, list_records as list_workspace_records, save_record as save_workspace_record
 from .document_parser import DocumentParseError, SUPPORTED_DOCUMENT_SUFFIXES
-from .providers import build_messages, generate
+from .providers import build_messages, generate, generation_timeout, stream_answer
 from .subject_rag import SubjectRAGManager
+from .law_library import LawLibrary
 from .subjects import get_subject_spec, list_subject_specs, normalize_subject
 from .schemas import (
     ChatRequest,
@@ -96,6 +99,8 @@ from .schemas import (
     Evidence,
     FeedbackRequest,
     KnowledgeStatus,
+    LibraryQuery,
+    LibraryPreference,
     WorkspaceCapabilityInfo,
     LoginRequest,
     LoginResponse,
@@ -121,7 +126,7 @@ login_rate_limiter = LoginRateLimiter(
 rag_manager = SubjectRAGManager(settings)
 agent_rag_manager = AgentRAGManager(settings)
 
-app = FastAPI(title=settings.app_name, version="1.0.0")
+app = FastAPI(title=settings.app_name, version="1.3.2")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -952,6 +957,8 @@ async def run_workspace_action(conversation_id: str, payload: WorkspaceActionReq
         results = agent_rag_manager.get(user.username, agent_id).retrieve(query, top_k, knowledge_scope="agent")
         if conversation.get("use_public_knowledge"):
             results += rag_manager.get(user.subject).retrieve(query, top_k, knowledge_scope="public")
+            rows, _ = await law_library(user).search(query, top_k)
+            results.extend(rows)
         results.sort(key=lambda item: item.score, reverse=True)
         return {"result": _workspace_result(evidence=[Evidence(**vars(item)).model_dump() for item in results[:top_k]])}
     if action.kind == "generate_text":
@@ -971,6 +978,8 @@ async def run_workspace_action(conversation_id: str, payload: WorkspaceActionReq
             evidence = agent_rag_manager.get(user.username, agent_id).retrieve(query, 3, knowledge_scope="agent")
             if conversation.get("use_public_knowledge"):
                 evidence += rag_manager.get(user.subject).retrieve(query, 3, knowledge_scope="public")
+                rows, _ = await law_library(user).search(query, 3)
+                evidence.extend(rows)
             evidence.sort(key=lambda item: item.score, reverse=True)
         history = [{"role": "user", "content": f"【工作台输入】\n{context}\n\n【本次任务】\n{query or '请分析图片。'}", "_images": images}]
         messages = build_messages(history, rag_manager.get(user.subject).format_evidence(evidence[:3]), "custom",
@@ -1006,7 +1015,11 @@ async def rename_conversation(
     payload: ConversationRenameRequest,
     user: AuthSession = Depends(require_auth),
 ):
-    get_conversation_for_user(conversation_id, user)
+    current = get_conversation_for_user(conversation_id, user)
+    if payload.title is None and payload.agent_mode is None and payload.use_public_knowledge is None:
+        raise HTTPException(422, "请指定要修改的会话设置。")
+    if payload.agent_mode is not None and (payload.agent_mode == "custom") != bool(current.get("agent_id")):
+        raise HTTPException(409, "自制助教与普通会话不能互换，请新建会话。")
     conversation = update_conversation(
         settings.conversation_db_path,
         conversation_id,
@@ -1120,8 +1133,9 @@ async def export_conversation(
         "",
     ]
 
+    assistant = (conversation.get("agent_config") or {}).get("name") or "法学学习助手"
     for index, message in enumerate(messages, start=1):
-        role_name = "用户" if message["role"] == "user" else "法学AI辩体"
+        role_name = "用户" if message["role"] == "user" else assistant
 
         lines.extend(
             [
@@ -1273,6 +1287,31 @@ async def health(
     }
 
 
+def law_library(user: AuthSession) -> LawLibrary:
+    return LawLibrary(settings.conversation_db_path.parent, user.username)
+
+
+@app.post("/api/knowledge/library/search")
+async def search_library(payload: LibraryQuery, user: AuthSession = Depends(require_auth)):
+    library = law_library(user)
+    rows, notice = await library.search(payload.query, 5, manual=True)
+    return {"evidence": [Evidence(**vars(row)) for row in rows], "notice": notice, "library": library.status()}
+
+
+@app.put("/api/knowledge/library")
+def update_library(payload: LibraryPreference, user: AuthSession = Depends(require_auth)):
+    library = law_library(user)
+    library.set_online(payload.online)
+    return library.status()
+
+
+@app.delete("/api/knowledge/library/cache")
+def clear_library_cache(user: AuthSession = Depends(require_auth)):
+    library = law_library(user)
+    library.clear()
+    return library.status()
+
+
 @app.get("/api/knowledge/status", response_model=KnowledgeStatus)
 async def knowledge_status(
     subject: str | None = None,
@@ -1285,6 +1324,7 @@ async def knowledge_status(
         file_count=file_count,
         chunk_count=chunk_count,
         sources=sources,
+        library=law_library(user).status(),
     )
 
 
@@ -1292,7 +1332,7 @@ async def knowledge_status(
 async def run_java(
     user: AuthSession = Depends(require_auth),
 ):
-    raise HTTPException(status_code=410, detail="Java 在线IDE已从当前法学辩论平台关闭。")
+    raise HTTPException(status_code=410, detail="当前法学学习平台未开放 Java 在线 IDE。")
 
 
 @app.post("/api/knowledge/upload")
@@ -1350,11 +1390,85 @@ async def upload_knowledge(
     }
 
 
+CHAT_HEARTBEAT_SECONDS = 15
+
+
+async def _chat_events(payload: ChatRequest, user: AuthSession):
+    # Bound the queue so a slow or disconnected client cannot accumulate tokens.
+    events = asyncio.Queue(maxsize=32)
+
+    async def delta(text):
+        await events.put({"type": "delta", "text": text})
+
+    async def produce():
+        try:
+            result = await _answer_chat(payload, user, on_delta=delta)
+            await events.put({"type": "done", **result.model_dump()})
+        except HTTPException as exc:
+            await events.put({"type": "error", "status": exc.status_code, "detail": exc.detail})
+        except Exception:
+            await events.put({"type": "error", "status": 500, "detail": "回答未完成，请稍后重试。"})
+
+    task = asyncio.create_task(produce())
+    try:
+        yield b'{"type":"thinking"}\n'
+        while True:
+            try:
+                event = await asyncio.wait_for(events.get(), timeout=CHAT_HEARTBEAT_SECONDS)
+            except TimeoutError:
+                yield b"\n"
+                continue
+            yield json.dumps(event, ensure_ascii=False) + "\n"
+            if event["type"] in ("done", "error"):
+                break
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
 @app.post("/api/chat", response_model=ChatResponse)
 async def chat(
     payload: ChatRequest,
     user: AuthSession = Depends(require_auth),
+    keepalive: bool = False,
+    stream: bool = False,
 ):
+    if stream:
+        return StreamingResponse(_chat_events(payload, user), media_type="application/x-ndjson",
+                                 headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
+    if not keepalive:
+        return await _answer_chat(payload, user)
+
+    # Keep idle WebView connections alive during long local inference. Leading
+    # whitespace is valid JSON, so clients still read a single response.json().
+    task = asyncio.create_task(_answer_chat(payload, user))
+    try:
+        done, _ = await asyncio.wait({task}, timeout=CHAT_HEARTBEAT_SECONDS)
+    except asyncio.CancelledError:
+        task.cancel()
+        raise
+    if done:
+        return task.result()
+
+    async def body():
+        try:
+            while not task.done():
+                yield b"\n"
+                await asyncio.wait({task}, timeout=CHAT_HEARTBEAT_SECONDS)
+            yield task.result().model_dump_json()
+        except HTTPException as exc:
+            # Once headers are sent the HTTP status cannot change.
+            yield json.dumps({"detail": exc.detail, "status": exc.status_code})
+        finally:
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(body(), media_type="application/json",
+                             headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
+
+
+async def _answer_chat(payload: ChatRequest, user: AuthSession, on_delta=None) -> ChatResponse:
     incoming_history = [item.model_dump() for item in payload.messages]
 
     current_question = next(
@@ -1450,8 +1564,15 @@ async def chat(
         history = [{**item, **({"_images": request_images(item.get("image_ids", []), user)}
                                   if item.get("image_ids") else {})} for item in incoming_history]
 
+    mode = payload.agent_mode or (conversation["agent_mode"] if conversation else "study")
+    if agent_id:
+        mode = "custom"
+    elif mode == "custom":
+        raise HTTPException(422, "请从已发布的助教开始对话。")
+
     rag = rag_manager.get(subject)
     evidence_rows = []
+    library_notice = ""
     if payload.use_rag and payload.top_k > 0:
         if agent_id:
             private_rag = agent_rag_manager.get(user.username, agent_id)
@@ -1489,10 +1610,17 @@ async def chat(
                 knowledge_scope="public",
             )
 
+        if payload.use_law_library and (use_public_knowledge if agent_id else payload.use_public_knowledge is not False):
+            rows, library_notice = await law_library(user).search(current_question, payload.top_k)
+            evidence_rows = sorted(rows + evidence_rows, key=lambda item: item.score, reverse=True)[:payload.top_k]
+
+    context = rag.format_evidence(evidence_rows)
+    if library_notice:
+        context += "\n法律库检索提示（不可作为法律依据）：" + library_notice
     messages = build_messages(
         history,
-        rag.format_evidence(evidence_rows),
-        "custom" if agent_id else payload.agent_mode,
+        context,
+        mode,
         payload.language,
         subject,
         custom_agent=agent_config,
@@ -1500,14 +1628,17 @@ async def chat(
         timezone_name=settings.app_timezone,
     )
 
+    truncated = False
     try:
-        async with asyncio.timeout(150):
-            answer, model_used = await generate(
-                settings=settings,
-                messages=messages,
-                temperature=payload.temperature,
-                max_tokens=payload.max_tokens,
-            )
+        async with asyncio.timeout(generation_timeout(payload.max_tokens)):
+            options = dict(settings=settings, messages=messages, temperature=payload.temperature,
+                           max_tokens=payload.max_tokens)
+            if on_delta is None:
+                answer, model_used = await generate(**options)
+            else:
+                completion = await stream_answer(**options, on_delta=on_delta)
+                answer, model_used = completion.text, completion.model
+                truncated = completion.truncated
     except (TimeoutError, httpx.TimeoutException) as exc:
         raise HTTPException(status_code=504, detail="模型响应超时，提问未保存，请稍后重试。") from exc
     except Exception as exc:
@@ -1552,24 +1683,14 @@ async def chat(
             model_used=model_used,
             image_ids=image_ids,
         )
-        # 首次提问时自动把“新对话”改成问题标题。
-        if conversation and conversation["title"] == "新对话":
-            update_conversation(
-                settings.conversation_db_path,
-                conversation_id,
-                title=title,
-                agent_mode=payload.agent_mode,
-                username=user.username,
-                use_public_knowledge=use_public_knowledge if agent_id else None,
-            )
-        else:
-            update_conversation(
-                settings.conversation_db_path,
-                conversation_id,
-                agent_mode=payload.agent_mode,
-                username=user.username,
-                use_public_knowledge=use_public_knowledge if agent_id else None,
-            )
+        update_conversation(
+            settings.conversation_db_path,
+            conversation_id,
+            title=title if conversation["title"] == "新对话" else None,
+            agent_mode=mode,
+            username=user.username,
+            use_public_knowledge=use_public_knowledge if agent_id else None,
+        )
 
     # 旧版：继续保留 JSONL 日志，保证原前端功能不受影响。
     else:
@@ -1577,7 +1698,7 @@ async def chat(
             settings.chat_log_path_for(subject),
             {
                 "subject": subject,
-                "agent_mode": payload.agent_mode,
+                "agent_mode": mode,
                 "messages": [{"role": item["role"], "content": item.get("content", ""),
                               "image_ids": item.get("image_ids", [])} for item in history],
                 "answer": answer,
@@ -1588,8 +1709,10 @@ async def chat(
 
     return ChatResponse(
         answer=answer,
+        truncated=truncated,
         model_used=model_used,
         evidence=evidence,
+        library_notice=library_notice,
         title=title,
         subject=subject,
         conversation_id=conversation_id,

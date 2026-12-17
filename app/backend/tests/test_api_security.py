@@ -53,6 +53,8 @@ class ApiTestBase(unittest.TestCase):
         settings.knowledge_dir = Path(self.temp_dir.name) / "knowledge"
         settings.rag_index_path = Path(self.temp_dir.name) / "public.joblib"
         settings.subject_base_dir = Path(self.temp_dir.name) / "subjects"
+        settings.chat_log_path = Path(self.temp_dir.name) / "chat.jsonl"
+        settings.feedback_log_path = Path(self.temp_dir.name) / "feedback.jsonl"
         settings.agent_knowledge_dir = Path(self.temp_dir.name) / "agent-knowledge"
         self.original_timezone = settings.app_timezone
         main_module.rag_manager = SubjectRAGManager(settings)
@@ -202,7 +204,7 @@ class ApiSecurityTests(ApiTestBase):
     def test_law_is_the_only_subject_and_debate_modes_use_legal_prompts(self) -> None:
         subjects = self.client.get("/api/subjects").json()
         self.assertEqual([item["subject"] for item in subjects], ["law"])
-        self.assertEqual(subjects[0]["label_zh"], "法学AI辩体")
+        self.assertEqual(subjects[0]["label_zh"], "法学学习")
         headers = {"Authorization": f"Bearer {self.register_and_login('debater')}"}
         for subject in ("ai", "java"):
             self.assertEqual(self.client.post(
@@ -227,6 +229,66 @@ class ApiSecurityTests(ApiTestBase):
                 self.assertIn(f"当前模式：{title}", prompt)
                 self.assertIn("不得编造法条编号", prompt)
                 self.assertEqual(response.json()["subject"], "law")
+
+    def test_study_mode_defaults_and_debate_history(self) -> None:
+        headers = {"Authorization": f"Bearer {self.register_and_login('law-study')}"}
+        path = "/api/conversations"
+        fresh = self.client.post(path, headers=headers, json={}).json()
+        self.assertEqual(fresh["agent_mode"], "study")
+        initial = self.client.post(path, headers=headers, json={"agent_mode": "quiz", "title": "旧辩题"}).json()
+        detail = f"{path}/{initial['conversation_id']}"
+        question = {"messages": [{"role": "user", "content": "如何区分法律规则和法律原则？"}], "use_rag": False}
+
+        def ask(chat=None, **options):
+            body = {**question, **options}
+            if chat:
+                body["conversation_id"] = chat["conversation_id"]
+            with patch.object(main_module, "generate", new_callable=AsyncMock,
+                              return_value=("练习回答", "test-model")) as generated:
+                response = self.client.post("/api/chat", headers=headers, json=body)
+                self.assertEqual(response.status_code, 200, response.text)
+                return generated.await_args.kwargs["messages"]
+
+        for messages in (ask(), ask(fresh)):
+            system = messages[0]["content"]
+            self.assertIn("当前模式：法学学习", system)
+            self.assertIn("教学假设", system)
+            self.assertIn("不得编造法条编号", system)
+            for label in ("必须明确当前立场", "辩题", "备赛", "正方", "反方", "攻防"):
+                self.assertNotIn(label, system)
+        self.assertIn("当前模式：法学辩论质询", ask(initial)[0]["content"])
+        switched = self.client.patch(detail, headers=headers, json={"agent_mode": "study"})
+        self.assertEqual(switched.status_code, 200, switched.text)
+        self.assertEqual(switched.json()["title"], "旧辩题")
+        following = ask(initial)
+        self.assertIn("当前模式：法学学习", following[0]["content"])
+        self.assertEqual(following[-2]["content"], "练习回答")
+        markdown = self.client.get(detail + "/export?format=markdown", headers=headers).text
+        self.assertIn("法学学习助手", markdown)
+        self.assertIn("`study`", markdown)
+        self.assertIn("当前模式：模拟辩论对手", ask(initial, agent_mode="coach")[0]["content"])
+        self.assertEqual(self.client.get(detail, headers=headers).json()["agent_mode"], "coach")
+        self.assertEqual(self.client.post(path, headers=headers, json={}).json()["agent_mode"], "study")
+        self.assertEqual(self.client.patch(detail, headers=headers, json={"agent_mode": "custom"}).status_code, 409)
+        self.assertEqual(self.client.post("/api/chat", headers=headers, json={**question, "agent_mode": "custom"}).status_code, 422)
+        self.assertEqual(self.client.post(path, headers=headers, json={"agent_mode": "unknown"}).status_code, 422)
+
+    def test_legacy_modes_resume_without_resending_a_mode(self) -> None:
+        headers = {"Authorization": f"Bearer {self.register_and_login('returning-user')}"}
+        for mode in ("qa", "learning_path", "quiz", "coach"):
+            with self.subTest(mode=mode):
+                chat = self.client.post("/api/conversations", headers=headers, json={"agent_mode": mode}).json()
+                path = "/api/conversations/" + chat["conversation_id"]
+                self.assertEqual(self.client.patch(path, headers=headers, json={"title": "继续学习"}).status_code, 200)
+                with patch.object(main_module, "generate", new_callable=AsyncMock,
+                                  return_value=("继续训练", "test-model")) as generate:
+                    reply = self.client.post("/api/chat", headers=headers, json={
+                        "conversation_id": chat["conversation_id"],
+                        "messages": [{"role": "user", "content": "继续"}], "use_rag": False,
+                    })
+                self.assertEqual(reply.status_code, 200, reply.text)
+                self.assertNotIn("当前模式：法学学习", generate.await_args.kwargs["messages"][0]["content"])
+                self.assertEqual(self.client.get(path, headers=headers).json()["agent_mode"], mode)
 
     def test_removed_plan_endpoints_are_unavailable(self) -> None:
         headers = {"Authorization": f"Bearer {self.register_and_login('no-plan-management')}"}
@@ -425,7 +487,9 @@ class ApiSecurityTests(ApiTestBase):
             self.assertEqual(combined.status_code, 200, combined.text)
             scopes = {item["knowledge_scope"] for item in combined.json()["evidence"]}
             self.assertEqual(scopes, {"agent", "public"})
-        self.assertIn("自定义辩论指令", captured[-1][0]["content"])
+        self.assertIn("自定义助教指令", captured[-1][0]["content"])
+        self.assertNotIn("当前模式：法学学习", captured[-1][0]["content"])
+        self.assertNotIn("必须明确当前立场", captured[-1][0]["content"])
 
         deleted = self.client.delete(
             f"/api/agents/{copied_agent_id}", headers=alice_headers

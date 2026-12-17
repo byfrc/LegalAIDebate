@@ -4,21 +4,22 @@ cd "$(dirname "$0")/../.."
 test "$(uname -sm)" = "Darwin arm64" || { echo "需要 Apple Silicon Mac" >&2; exit 1; }
 build="$PWD/dist/desktop-build"
 release="$PWD/dist/macos"
-version=1.2
+version=1.3.2
 mkdir -p "$build" "$release"
 [[ -x "$build/venv/bin/python" ]] || python3.11 -m venv "$build/venv"
 python="$build/venv/bin/python"
 "$python" -m pip --disable-pip-version-check install -r app/backend/requirements.txt -r app/desktop/requirements-macos.lock
-"$python" -m PyInstaller --noconfirm --distpath "$build/frozen" --workpath "$build/freeze-work" app/desktop/backend.spec
 stage="$(mktemp -d "$build/stage.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
-bundle="$stage/LegalAIDebate.app"
-ditto "$build/frozen/LegalAIDebate.app" "$bundle"
+"$python" -m PyInstaller --noconfirm --distpath "$stage/frozen" --workpath "$build/freeze-work" app/desktop/backend.spec
+mkdir "$stage/image"
+bundle="$stage/image/LegalAIDebate.app"
+mv "$stage/frozen/LegalAIDebate.app" "$bundle"
 xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 -O app/desktop/main.swift -o "$bundle/Contents/MacOS/DebateWindow"
 plist="$bundle/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable DebateWindow" "$plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
-/usr/libexec/PlistBuddy -c "Add :CFBundleVersion string 12" "$plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleVersion string 132" "$plist"
 /usr/libexec/PlistBuddy -c "Delete :LSBackgroundOnly" "$plist"
 /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string 13.0" "$plist"
 /usr/libexec/PlistBuddy -c "Add :NSHighResolutionCapable bool true" "$plist"
@@ -43,9 +44,9 @@ cp "$archive" "$bundle/Contents/Resources/Ollama-darwin.zip"
 codesign --force --sign - "$bundle/Contents/MacOS/DebateBackend"
 codesign --force --sign - "$bundle"
 codesign --verify --deep --strict "$bundle"
-ln -s /Applications "$stage/Applications"
+ln -s /Applications "$stage/image/Applications"
 name="LegalAIDebate-v$version-arm64.dmg"
-hdiutil create -quiet -fs HFS+ -format UDZO -volname "LegalAIDebate $version" -srcfolder "$stage" "$build/$name" -ov
+hdiutil create -quiet -fs HFS+ -format UDZO -volname "LegalAIDebate $version" -srcfolder "$stage/image" "$build/$name" -ov
 hdiutil verify -quiet "$build/$name"
 mv -f "$build/$name" "$release/$name"
 shasum -a 256 "$release/$name"

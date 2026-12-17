@@ -7,7 +7,7 @@ from .agent_spec import AgentFields, AgentSpec, AgentTemplate, WorkspacePatch
 
 SubjectKey = Literal["law"]
 UserRole = Literal["admin", "student"]
-AgentMode = Literal["qa", "learning_path", "quiz", "coach", "custom"]
+AgentMode = Literal["study", "qa", "learning_path", "quiz", "coach", "custom"]
 
 
 class ChatMessage(BaseModel):
@@ -19,7 +19,7 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1, max_length=24)
     conversation_id: str | None = Field(default=None, min_length=1, max_length=100)
-    agent_mode: AgentMode = "qa"
+    agent_mode: AgentMode | None = None
     subject: SubjectKey | None = None
     agent_id: str | None = Field(default=None, min_length=1, max_length=80)
     use_public_knowledge: bool | None = None
@@ -27,10 +27,11 @@ class ChatRequest(BaseModel):
     # 前端语言模式
     language: Literal["zh", "en"] = "zh"
     
-    use_rag: bool = True  
+    use_rag: bool = True
+    use_law_library: bool = True
     top_k: int = Field(default=3, ge=0, le=6)
     temperature: float = Field(default=0.35, ge=0, le=1.5)
-    max_tokens: int = Field(default=768, ge=64, le=2048)
+    max_tokens: int = Field(default=8192, ge=64, le=12288)
 
 
 class Evidence(BaseModel):
@@ -41,7 +42,7 @@ class Evidence(BaseModel):
     text: str
     location: str | None = None
     document_type: str | None = None
-    knowledge_scope: Literal["public", "agent"] | None = None
+    knowledge_scope: Literal["public", "agent", "library"] | None = None
     jurisdiction: str | None = None
     source: str | None = None
     effective_date: str | None = None
@@ -49,8 +50,10 @@ class Evidence(BaseModel):
 
 class ChatResponse(BaseModel):
     answer: str
+    truncated: bool = False
     model_used: str
     evidence: list[Evidence]
+    library_notice: str = ""
     title: str
     subject: SubjectKey = "law"
     conversation_id: str | None = None
@@ -62,8 +65,16 @@ class FeedbackRequest(BaseModel):
     rating: int = Field(ge=1, le=5)
     feedback: str = Field(default="", max_length=6000)
     subject: SubjectKey | None = None
-    agent_mode: str = "qa"
+    agent_mode: str = "study"
     model_used: str = ""
+
+
+class LibraryQuery(BaseModel):
+    query: str = Field(min_length=1, max_length=300)
+
+
+class LibraryPreference(BaseModel):
+    online: bool
 
 
 class KnowledgeStatus(BaseModel):
@@ -71,18 +82,19 @@ class KnowledgeStatus(BaseModel):
     file_count: int
     chunk_count: int
     sources: list[str]
+    library: dict[str, int | bool]
 
 
 class ConversationCreateRequest(BaseModel):
     title: str = Field(default="新对话", min_length=1, max_length=120)
-    agent_mode: AgentMode = "qa"
+    agent_mode: AgentMode = "study"
     subject: SubjectKey | None = None
     agent_id: str | None = Field(default=None, min_length=1, max_length=80)
     use_public_knowledge: bool | None = None
 
 
 class ConversationRenameRequest(BaseModel):
-    title: str = Field(min_length=1, max_length=120)
+    title: str | None = Field(default=None, min_length=1, max_length=120)
     agent_mode: AgentMode | None = None
     use_public_knowledge: bool | None = None
 
