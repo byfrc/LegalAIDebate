@@ -1,0 +1,64 @@
+name: Windows release test
+run-name: Windows x64 · ${{ inputs.tag || github.event.release.tag_name }}
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Published release tag (e.g. v1.3.2)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Download and verify published EXE
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:RELEASE_TAG -cnotmatch '^v[0-9]+\.[0-9]+(?:\.[0-9]+)?$') { throw 'Expected stable version tag' }
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:RELEASE_TAG" | ConvertFrom-Json
+          $name = "LegalAIDebate-$env:RELEASE_TAG-windows-x64-setup.exe"
+          $asset = $release.assets | Where-Object name -eq $name
+          if ($release.draft -or $asset.state -ne 'uploaded' -or $asset.digest -notmatch '^sha256:[a-f0-9]{64}$') { throw "Missing release asset or digest: $name" }
+          $exe = Join-Path $env:RUNNER_TEMP setup.exe
+          curl.exe -fLsS --retry 3 -o $exe $asset.browser_download_url
+          if ($LASTEXITCODE -or (Get-Item $exe).Length -ne $asset.size -or "sha256:$((Get-FileHash $exe).Hash)" -ne $asset.digest) { throw 'Installer verification failed' }
+          "### $name" >> $env:GITHUB_STEP_SUMMARY
+          "Verified $($asset.digest)" >> $env:GITHUB_STEP_SUMMARY
+      - name: Silent install and version check
+        id: install
+        run: ./.github/scripts/windows-release.ps1 install
+      - name: Exercise packaged Python, SQLite, streaming and history
+        timeout-minutes: 4
+        run: python -X utf8 .github/scripts/windows-chat.py
+      - name: Start WebView2 desktop host
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 4
+        run: ./.github/scripts/windows-release.ps1 desktop
+      - name: Install bundled Ollama and query local service
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 6
+        run: ./.github/scripts/windows-release.ps1 ollama
+      - name: Uninstall and verify cleanup
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 3
+        run: ./.github/scripts/windows-release.ps1 uninstall
+      - name: Record result
+        if: always()
+        run: |
+          "Windows x64 installer check **${{ job.status }}**. See individual steps for details." >> $env:GITHUB_STEP_SUMMARY
+          "Streaming uses a mock model. No model weights or GPU tests." >> $env:GITHUB_STEP_SUMMARY
