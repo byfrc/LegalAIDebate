@@ -122,7 +122,7 @@ class DesktopLifecycle(unittest.TestCase):
 
             def do_GET(self):
                 if self.path == "/api/tags":
-                    self.reply({"models": [{"name": tag}]})
+                    self.reply({"models": [{"name": tag}, {"name": "other:latest"}]})
                 elif self.path == "/api/version":
                     self.reply({"version": "0.40.17"})
                 else:
@@ -166,7 +166,21 @@ class DesktopLifecycle(unittest.TestCase):
             self.assertEqual(client.get("/api/health").raise_for_status().json()["model"], tag)
             response = client.post("/api/chat", json={"messages": [{"role": "user", "content": "OK?"}], "use_rag": False})
             self.assertEqual(response.raise_for_status().json()["model_used"], tag)
-        self.assertEqual(chats, [tag, tag])
+            inventory = client.get("/api/models").raise_for_status().json()
+            self.assertEqual(inventory["current"], tag)
+            client.put("/api/models/current", json={"tag": "other:latest"}).raise_for_status()
+            self.assertEqual(client.get("/api/health").json()["model"], "other:latest")
+            response = client.post("/api/chat", json={"messages": [{"role": "user", "content": "OK?"}], "use_rag": False})
+            self.assertEqual(response.raise_for_status().json()["model_used"], "other:latest")
+        self.stop(proc)
+        self.assertEqual(json.loads((self.data / "settings.json").read_text())["ollama_model"], "other:latest")
+        proc = self.start(base)
+        url = "http://127.0.0.1:" + str(self.event(proc, "ready")["port"])
+        with httpx.Client(base_url=url, cookies={"desktop_session": self.token}, trust_env=False) as client:
+            login = client.post("/api/auth/login", json={"username": "admin", "password": password, "subject": "law"})
+            client.headers["Authorization"] = "Bearer " + login.raise_for_status().json()["access_token"]
+            self.assertEqual(client.get("/api/models").json()["current"], "other:latest")
+        self.assertEqual(chats, [tag, tag, "other:latest"])
 
 
 if __name__ == "__main__":

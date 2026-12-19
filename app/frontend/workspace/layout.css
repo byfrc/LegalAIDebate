@@ -816,3 +816,49 @@ dialog.work-dialog::backdrop {
 .library-notice{margin:6px 0}
 @media(max-width:550px){.law-library{margin:8px 12px 16px;padding:12px}#knowledgeDialog .dialog-head{padding:16px 12px}#knowledgeSubjectLabel{display:none}}
 @media(max-width:550px){#knowledgeDialog .dialog-head{flex-direction:row;align-items:center;flex-wrap:nowrap}#knowledgeDialog .eyebrow{letter-spacing:.06em;font-size:10px}}
+
+/* Signed-in local model picker */
+#chatSettings { width: min(520px, calc(100vw - 28px)); max-height: 90dvh; overflow-y: auto; }
+#chatSettings .wd-head { margin-bottom: 6px; }
+#chatSettings #statusText { margin: 0 0 16px; font-size: 13px; }
+.model-list-head, .model-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.model-list-head { margin-bottom: 7px; }
+.model-list-head h3 { margin: 0; font-size: 14px; font-weight: 650; }
+#modelRefresh { padding: 4px 0 4px 10px; border: 0; background: none; color: var(--blue); font-size: 12px; }
+#modelRows:not(:empty) {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  max-height: 252px;
+  overflow-y: auto;
+}
+.model-row { padding: 9px 13px; min-height: 50px; }
+.model-row + .model-row { border-top: 1px solid #edf0f6; }
+.model-row[aria-current] { background: #f0f5ff; color: var(--blue); }
+.model-description { min-width: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; }
+.model-meta { display: inline-block; margin-left: 9px; font-size: 12px; color: var(--muted); font-weight: 400; }
+.model-action, .model-current {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  gap: 5px; min-width: 74px; min-height: 30px; border-radius: 7px; padding: 4px 10px;
+  color: var(--blue); font-size: 12px; font-weight: 600;
+}
+.model-action { background: white; border: 1px solid #cedafa; }
+.model-action[data-action="current"] { border-color: transparent; background: #edf3ff; }
+.model-action:not(:disabled):hover { background: var(--blue); color: white; }
+.model-action .ic, .model-current .ic { width: 15px; height: 15px; }
+#localModels button:disabled { cursor: default; opacity: .55; }
+.model-description progress { display: block; margin-top: 5px; width: 100%; height: 6px; accent-color: var(--blue); }
+.model-description:has(progress) { flex: 1; }
+#modelNotice:not(:empty) { margin: 8px 1px 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+#modelNotice.error { color: #ad3949; }
+@media (max-width: 480px) {
+  #chatSettings { padding: 15px; }
+  #modelRows:not(:empty) { max-height: 272px; }
+  .model-row { padding: 8px 10px; }
+  .model-meta { display: block; margin-left: 0; }
+  .model-action, .model-current { padding: 4px 7px; min-width: 66px; min-height: 34px; }
+}

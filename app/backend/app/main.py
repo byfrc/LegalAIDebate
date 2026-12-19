@@ -71,6 +71,7 @@ from .document_parser import DocumentParseError, SUPPORTED_DOCUMENT_SUFFIXES
 from .providers import build_messages, generate, generation_timeout, stream_answer
 from .subject_rag import SubjectRAGManager
 from .law_library import LawLibrary
+from .model_manager import ModelManager
 from .subjects import get_subject_spec, list_subject_specs, normalize_subject
 from .schemas import (
     ChatRequest,
@@ -101,6 +102,7 @@ from .schemas import (
     KnowledgeStatus,
     LibraryQuery,
     LibraryPreference,
+    LocalModelRequest,
     WorkspaceCapabilityInfo,
     LoginRequest,
     LoginResponse,
@@ -115,6 +117,7 @@ from .image_attachments import save_image, get_owned_image, get_chat_image, reso
 
 settings = get_settings()
 settings.validate_security()
+local_models = ModelManager(settings)
 init_db(settings.conversation_db_path, settings.auth_username)
 if settings.bootstrap_admin_on_start:
     ensure_bootstrap_user(settings.conversation_db_path, settings.auth_username, settings.auth_password)
@@ -126,7 +129,7 @@ login_rate_limiter = LoginRateLimiter(
 rag_manager = SubjectRAGManager(settings)
 agent_rag_manager = AgentRAGManager(settings)
 
-app = FastAPI(title=settings.app_name, version="1.3.2")
+app = FastAPI(title=settings.app_name, version="1.3.3")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -474,7 +477,7 @@ async def generate_agent_preview(payload: AgentBuildRequest,
     images = request_images(payload.image_ids, user)
     try:
         async with asyncio.timeout(150):
-            preview = await build_agent_preview(settings, payload.prompt or "请根据参考图片制作 Agent。", images=images)
+            preview = await build_agent_preview(local_models.for_user(user.username), payload.prompt or "请根据参考图片制作 Agent。", images=images)
             return attach_background_image(preview, payload.prompt, payload.image_ids)
     except (TimeoutError, httpx.TimeoutException) as exc:
         raise HTTPException(status_code=504, detail="生成超时，请稍后重试，或缩短需求描述。") from exc
@@ -500,7 +503,7 @@ async def refine_agent_preview(agent_id: str, payload: AgentRefineRequest,
         raise HTTPException(status_code=409, detail="Agent 已更新，请重新打开编辑后再生成修改方案。")
     try:
         async with asyncio.timeout(150):
-            preview = await build_agent_preview(settings, payload.prompt or "请按参考图片修改。", version["spec"], images=images)
+            preview = await build_agent_preview(local_models.for_user(user.username), payload.prompt or "请按参考图片修改。", version["spec"], images=images)
     except (TimeoutError, httpx.TimeoutException) as exc:
         raise HTTPException(status_code=504, detail="生成超时，请稍后重试，或缩短修改要求。") from exc
     except AgentBuildTruncated as exc:
@@ -549,7 +552,7 @@ async def patch_agent_preview(agent_id: str, payload: AgentPatchRequest,
     try:
         async with asyncio.timeout(150):
             preview = await build_agent_patch_preview(
-                settings, payload.prompt, version["spec"],
+                local_models.for_user(user.username), payload.prompt, version["spec"],
                 base_version_id=version["version_id"],
                 base_version_number=version["version_number"],
                 agent_revision=agent["revision"],
@@ -988,7 +991,7 @@ async def run_workspace_action(conversation_id: str, payload: WorkspaceActionReq
                                   timezone_name=settings.app_timezone)
         try:
             async with asyncio.timeout(150):
-                answer, model_used = await generate(settings=settings, messages=messages,
+                answer, model_used = await generate(settings=local_models.for_user(user.username), messages=messages,
                                                     temperature=0.35, max_tokens=1600)
         except (TimeoutError, httpx.TimeoutException) as exc:
             raise HTTPException(status_code=504, detail="工作台生成超时，页面输入已保留，请稍后重试。") from exc
@@ -1279,12 +1282,38 @@ async def health(
         "subject": subject_key,
         "subject_label": spec.label_zh,
         "provider": settings.model_provider,
-        "model": settings.vllm_model if settings.model_provider == "openai_compatible" else (settings.ollama_model if settings.model_provider == "ollama" else "mock"),
+        "model": settings.vllm_model if settings.model_provider == "openai_compatible" else (local_models.for_user(user.username).ollama_model if settings.model_provider == "ollama" else "mock"),
         # null: decided by the model server (vLLM max_model_len, Ollama's own default).
         "context_window": (settings.ollama_num_ctx or None) if settings.model_provider == "ollama" else None,
         "knowledge_files": files,
         "knowledge_chunks": chunks,
     }
+
+
+@app.get("/api/models")
+def model_list(user: AuthSession = Depends(require_auth)):
+    return local_models.inventory(user.username)
+
+
+@app.put("/api/models/current")
+def select_model(payload: LocalModelRequest, user: AuthSession = Depends(require_auth)):
+    return local_models.select(user.username, payload.tag)
+
+
+@app.post("/api/models/download", status_code=202)
+def download_model(payload: LocalModelRequest, user: AuthSession = Depends(require_auth)):
+    return local_models.start(user.username, payload.tag)
+
+
+@app.get("/api/models/download")
+def model_download_status(user: AuthSession = Depends(require_auth)):
+    return local_models.status(user.username)
+
+
+@app.post("/api/models/cancel")
+def cancel_model_download(payload: LocalModelRequest, user: AuthSession = Depends(require_auth)):
+    local_models.stop(user.username, payload.tag)
+    return {"ok": True}
 
 
 def law_library(user: AuthSession) -> LawLibrary:
@@ -1469,6 +1498,7 @@ async def chat(
 
 
 async def _answer_chat(payload: ChatRequest, user: AuthSession, on_delta=None) -> ChatResponse:
+    model_settings = local_models.for_user(user.username)
     incoming_history = [item.model_dump() for item in payload.messages]
 
     current_question = next(
@@ -1631,7 +1661,7 @@ async def _answer_chat(payload: ChatRequest, user: AuthSession, on_delta=None) -
     truncated = False
     try:
         async with asyncio.timeout(generation_timeout(payload.max_tokens)):
-            options = dict(settings=settings, messages=messages, temperature=payload.temperature,
+            options = dict(settings=model_settings, messages=messages, temperature=payload.temperature,
                            max_tokens=payload.max_tokens)
             if on_delta is None:
                 answer, model_used = await generate(**options)

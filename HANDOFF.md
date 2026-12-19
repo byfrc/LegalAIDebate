@@ -1,6 +1,14 @@
 # LegalAIDebate 开发交接
 
-更新于 2026-12-17。v1.3.2 包含流式回答和长文写作改进，沿用综合法学学习工作台和在线法律库。以 v1.2 为开发基线，继续内置 Ollama，使用 SQLite v8。[GitHub 发布页](https://github.com/byfrc/LegalAIDebate/releases/tag/v1.3.2) 提供 Mac 和 Windows 安装包。dist 内旧的 v1.3 和 v1.4 为历史试验包，请勿混用。v1.3 测试版的 SQLite v9 无法直接由本版读取。
+更新于 2026-12-19。当前桌面版为 [v1.3.3](https://github.com/byfrc/LegalAIDebate/releases/tag/v1.3.3)，沿用 SQLite v8 和内置 Ollama。dist 内旧的 v1.3 和 v1.4 为历史试验包，请勿混用。v1.3 测试版的 SQLite v9 无法直接由本版读取。
+
+## v1.3.3 工作台模型管理与 Markdown
+
+- 登录后打开「模型与对话设置」，可以下载四个预设模型，切换到已安装的本地文字对话模型。下载按分层显示进度，同一进程一次处理一个任务。关闭设置仍可继续下载，退出应用会中断下载。原生菜单仍支持选择模型目录。
+- 桌面端和本机启动脚本显式启用模型管理，要求后端与 Ollama 都在回环地址上。工作台与桌面向导共用 `app/backend/app/ollama_local.py`。桌面初始管理员沿用 `settings.json`，其余选择按账号保存在业务库旁的 `models/`。
+- 普通对话、助教和工作台文字生成通过 `build_messages` 默认要求 Markdown，可指定其他格式。Agent 配置生成仍使用独立的结构化输出。
+- 144 项后端测试、18 项桌面测试通过。本机 Gemma 4 12B 验证默认 Markdown、显式纯文本与 JSON。浏览器验证本机模型切换，模拟下载进度、取消及完成。未重新从公网下载完整模型权重。
+- Mac 镜像、本地签名和包内后端的切换、对话与重启保存已检查。Windows 安装包通过归档与文件比对，在 Wine 下用随包 Python 验证列表和选择保存。Windows 真机验收与 Mac 正式公证仍待完成。
 
 ## v1.3.2 长文和流式对话
 
@@ -22,6 +30,11 @@ v1.3.1 首次打包后，源码与本机 Mac 应用已移除四项辩论模式�
 133 项后端和 18 项桌面测试通过。隔离会话使用本机 Gemma 4 12B 经对话接口正常生成 7,695 个汉字，耗时约 157 秒，历史全文一致。浏览器用模拟长文验证桌面与窄屏设置、请求保活和重载。Mac 安装包已验签并实际启动，已验证上限参数。Windows 重新构建后验证归档完整性及前后端文件一致性，尚未在 Windows 真机验证长文。
 
 ## 桌面发布基线
+
+| v1.3.3 产物 | 文件 | SHA-256 |
+| --- | --- | --- |
+| Apple Silicon Mac | `dist/macos/LegalAIDebate-v1.3.3-arm64.dmg` | `9b6923bb41a668e5c755c36d3a34ac7882e0f58c81313e0820561a295f439138` |
+| Windows 11 x64 | `dist/windows/LegalAIDebate-v1.3.3-windows-x64-setup.exe` | `d2e0690597c753d400c80976577fd0ffabd7ab34f1a1bede7d358167db157f56` |
 
 | v1.3.2 产物 | 文件 | SHA-256 |
 | --- | --- | --- |

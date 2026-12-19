@@ -16,6 +16,10 @@ class ChatMessage(BaseModel):
     image_ids: list[str] = Field(default_factory=list, max_length=4)
 
 
+class LocalModelRequest(BaseModel):
+    tag: str = Field(min_length=1, max_length=512)
+
+
 class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1, max_length=24)
     conversation_id: str | None = Field(default=None, min_length=1, max_length=100)

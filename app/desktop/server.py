@@ -136,6 +136,42 @@ def initialize(root, receive, report, choose_model=False, skip_model=False):
             setup.close()
 
 
+def enable_workspace_models(root, manager):
+    """Keep the native wizard and the signed-in administrator's selection in sync."""
+    import httpx
+    from model_setup import DEFAULT_URL, ModelSetup
+    from ollama_runtime import RELEASE
+
+    path = root / "settings.json"
+    def save_default(tag):
+        current = json.loads(path.read_text())
+        current["ollama_model"] = tag
+        current.pop("pending_model", None)
+        write_settings(path, current)
+
+    def prepare(progress):
+        # A user can defer setup until after login. Never fall back to the
+        # shared library when a previously selected disk is disconnected.
+        current = json.loads(path.read_text())
+        directory = (current.get("pending_model") or {}).get("directory") or current.get("model_directory")
+        with httpx.Client(base_url=DEFAULT_URL, trust_env=False) as client:
+            setup = ModelSetup(client, None, lambda kind, **data: progress(data["message"]),
+                               root / "ollama-runtime" / RELEASE, directory)
+            try:
+                setup.connect_private(setup.directory or setup.default_directory())
+                with manager.lock:
+                    current = json.loads(path.read_text())
+                    current["model_directory"] = str(setup.directory)
+                    current.pop("pending_model", None)
+                    write_settings(path, current)
+                return str(setup.client.base_url).rstrip("/")
+            finally:
+                setup.close()
+
+    default_service = (os.environ.get("LOCAL_OLLAMA_BASE_URL") or DEFAULT_URL).rstrip("/") == DEFAULT_URL
+    manager.enable(save_default=save_default, prepare=prepare if default_service else None)
+
+
 def serve(root, frontend, receive, report, token, choose_model, skip_model=False):
     import uvicorn
     from fastapi.staticfiles import StaticFiles
@@ -149,7 +185,8 @@ def serve(root, frontend, receive, report, token, choose_model, skip_model=False
         os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
         print("Desktop: loading workspace backend", file=sys.stderr, flush=True)
         report("modelProgress", message="正在打开工作台…", completed=0, total=0)
-    from app.main import app
+    from app.main import app, local_models
+    enable_workspace_models(root, local_models)
 
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))

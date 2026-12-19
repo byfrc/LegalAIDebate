@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../.."
 test "$(uname -sm)" = "Darwin arm64" || { echo "需要 Apple Silicon Mac" >&2; exit 1; }
 build="$PWD/dist/desktop-build"
 release="$PWD/dist/macos"
-version=1.3.2
+version=1.3.3
 mkdir -p "$build" "$release"
 [[ -x "$build/venv/bin/python" ]] || python3.11 -m venv "$build/venv"
 python="$build/venv/bin/python"
@@ -19,7 +19,7 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 -O app/desktop/main.
 plist="$bundle/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable DebateWindow" "$plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
-/usr/libexec/PlistBuddy -c "Add :CFBundleVersion string 132" "$plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleVersion string 133" "$plist"
 /usr/libexec/PlistBuddy -c "Delete :LSBackgroundOnly" "$plist"
 /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string 13.0" "$plist"
 /usr/libexec/PlistBuddy -c "Add :NSHighResolutionCapable bool true" "$plist"

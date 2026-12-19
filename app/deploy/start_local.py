@@ -81,11 +81,7 @@ def check_ollama(base_url: str, model: str) -> None:
     except (OSError, ValueError, urllib.error.URLError, TimeoutError) as exc:
         raise SystemExit(f"Ollama 可达但无法读取模型列表：{base_url}/api/tags。") from exc
     if model not in names:
-        available = ", ".join(sorted(name for name in names if name)) or "无"
-        raise SystemExit(
-            f"Ollama 未找到模型 {model}；当前模型：{available}。"
-            f"请先执行 `ollama pull {model}`。"
-        )
+        print(f"尚未安装 {model}，可登录后在「模型与对话设置」中下载或选择模型。")
 
 
 def main() -> None:
@@ -111,10 +107,11 @@ def main() -> None:
     check_ollama(os.environ["OLLAMA_BASE_URL"], os.environ["OLLAMA_MODEL"])
 
     sys.path.insert(0, str(BACKEND_DIR))
-    from app.main import app  # noqa: E402
+    from app.main import app, local_models  # noqa: E402
     from fastapi.staticfiles import StaticFiles  # noqa: E402
     import uvicorn  # noqa: E402
 
+    local_models.enable()
     app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
     if configured_host:
         uvicorn.run(app, host=host, port=port)

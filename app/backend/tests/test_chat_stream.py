@@ -5,7 +5,7 @@ from unittest.mock import patch
 import httpx
 
 from test_api_security import ApiTestBase, main_module, settings
-from app.providers import writing_instruction
+from app.providers import build_messages, writing_instruction
 
 
 class ChatStreamTests(ApiTestBase):
@@ -25,6 +25,21 @@ class ChatStreamTests(ApiTestBase):
     def history(self):
         return self.client.get("/api/conversations/" + self.chat_id, headers=self.headers).json()["messages"]
 
+    def test_markdown_default_preserves_explicit_format_requests(self):
+        history = [{"role": "user", "content": "只输出 JSON"}]
+        for mode, language, agent in [
+            ("study", "zh", None),
+            ("qa", "en", None),
+            ("custom", "zh", {"response_style": "按指定字段返回 JSON"}),
+        ]:
+            with self.subTest(mode=mode):
+                system, question = build_messages(history, "", mode, language, custom_agent=agent)
+                self.assertIn("默认使用 Markdown", system["content"])
+                self.assertIn("遵照指定格式", system["content"])
+                if agent:
+                    self.assertIn(agent["response_style"], system["content"])
+                self.assertEqual(question, history[0])
+
     def test_targets_and_outline_requests(self):
         for goal in ("五千字", "5千字", "5000字", "5,000字"):
             self.assertIn("5000个汉字", writing_instruction("写一篇" + goal + "的论文"))
@@ -38,8 +53,8 @@ class ChatStreamTests(ApiTestBase):
         def serve(req):
             requests.append(json.loads(req.content))
             rows = [{"message": {"thinking": "hidden", "content": ""}},
-                    {"message": {"content": "第一\n段"}},
-                    {"message": {"content": "。"}, "done": True, "done_reason": "stop"}]
+                    {"message": {"content": "## 标题\n\n- **第"}},
+                    {"message": {"content": "一段**。"}, "done": True, "done_reason": "stop"}]
             return httpx.Response(200, text="\n".join(json.dumps(r) for r in rows))
 
         with patch.object(settings, "model_provider", "ollama"), \
@@ -48,10 +63,12 @@ class ChatStreamTests(ApiTestBase):
         self.assertTrue(requests[0]["stream"])
         self.assertEqual(requests[0]["options"]["num_predict"], 12288)
         self.assertIn("成稿写作", requests[0]["messages"][0]["content"])
+        self.assertIn("默认使用 Markdown", requests[0]["messages"][0]["content"])
         self.assertEqual([e["type"] for e in events], ["thinking", "delta", "delta", "done"])
         self.assertNotIn("hidden", str(events))
-        self.assertEqual(events[-1]["answer"], "第一\n段。")
-        self.assertEqual([m["content"] for m in self.history()], [self.question, "第一\n段。"])
+        answer = "## 标题\n\n- **第一段**。"
+        self.assertEqual(events[-1]["answer"], answer)
+        self.assertEqual([m["content"] for m in self.history()], [self.question, answer])
 
     def test_openai_stream_and_length_stop(self):
         real_client = httpx.AsyncClient

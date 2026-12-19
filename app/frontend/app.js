@@ -122,6 +122,7 @@ const LANGUAGE_TEXT = {
     knowledge_readonly: "学生账号仅可查看资料，知识库上传由管理员完成。",
     kb_files: "知识库文件", kb_chunks: "可检索片段", learning_agent: "法学助教",
     current_session: "当前会话", rag_sources: "📚 知识来源",
+    local_models: "本机模型", refresh_models: "刷新列表",
     attach: "添加图片，上传前请隐去个人信息", settings: "模型与对话设置", account: "账号与语言", logout: "退出登录",
     answer_limit: "回答上限（词元）",
     answer_limit_hint: "最多 12,288 个词元。写 5,000 字以上的长文时，可将滑块拉到最右，并在提问中注明字数。实际篇幅取决于模型和上下文。",
@@ -144,6 +145,7 @@ const LANGUAGE_TEXT = {
     knowledge_readonly: "Students can view materials. Only administrators can upload documents.",
     kb_files: "Files", kb_chunks: "Searchable passages", learning_agent: "Law Tutor",
     current_session: "Current chat", rag_sources: "📚 Sources",
+    local_models: "Local models", refresh_models: "Refresh",
     attach: "Attach images. Redact personal information before uploading.", settings: "Model and chat settings", account: "Account and language", logout: "Sign out",
     answer_limit: "Reply limit (tokens)",
     answer_limit_hint: "Up to 12,288 tokens. For long drafts, move the slider all the way right and specify the desired length in your prompt. Actual length depends on the model and context.",
@@ -404,6 +406,10 @@ function clearAuth(message = "") {
   $("#libraryResults").replaceChildren();
   state.pendingReply?.controller.abort();
   state.pendingReply = null;
+  ++modelPicker.revision;
+  clearTimeout(modelPicker.timer);
+  modelPicker.inventory = null;
+  $("#modelRows").replaceChildren();
   state.auth = null;
   state.currentAgent = null;
   state.active = null;
@@ -550,7 +556,7 @@ function changeLanguage(lang) {
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
   $("#libraryQuery").placeholder = lang === "zh" ? "民法典第577条、指导案例1号或公报案名" : "Chinese statute, article or case title";
   $("#libraryQuery").setAttribute("aria-label", $("#libraryQuery").placeholder);
-  document.title = copy.brand_name + " v1.3.2 · " + copy.workspace_label;
+  document.title = copy.brand_name + " v1.3.3 · " + copy.workspace_label;
   $("#zhBtn").classList.toggle("active", lang === "zh");
   $("#enBtn").classList.toggle("active", lang === "en");
   document.querySelectorAll("[data-i18n]").forEach((element) => {
@@ -2519,14 +2525,8 @@ async function refreshStatus() {
     const data = await response.json();
 
     if (!response.ok) throw new Error("模型状态读取失败");
-    const subjectCopy = getSubjectCopy();
-
     $("#statusDot").style.background = "#16b98d";
-    $("#statusText").textContent =
-      state.language === "zh"
-        ? `在线 · ${subjectCopy.switch_label} · ${data.model}`
-        : `Online · ${subjectCopy.switch_label} · ${data.model}`;
-    $("#modelName").textContent = data.model || "本地模型";
+    displayModel(data.model);
   } catch {
     $("#statusDot").style.background = "#ff7180";
     $("#statusText").textContent = "后端未连接";
@@ -2934,7 +2934,191 @@ document.addEventListener("keydown", (event) => {
   }
 });
 if (!/Mac|iPad|iPhone/.test(navigator.platform)) $("#newKey").textContent = "Ctrl K";
-$("#settingsBtn").onclick = $("#modelInfo").onclick = () => $("#chatSettings").showModal();
+const modelPicker = { revision: 0, timer: null, inventory: null };
+const modelText = (zh, en) => state.language === "zh" ? zh : en;
+
+function displayModel(tag) {
+  const name = tag || modelText("请选择模型", "Select a model");
+  $("#modelName").textContent = name;
+  $("#statusText").textContent = [modelText("在线", "Online"), getSubjectCopy().switch_label, name].join(" · ");
+}
+
+async function modelRequest(path, tag) {
+  const options = tag ? {
+    method: path === "/current" ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tag }),
+  } : { cache: "no-store" };
+  const response = await apiFetch("/models" + path, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || modelText("操作失败，请重试。", "Please retry."));
+  return data;
+}
+
+function modelNotice(message, error = false) {
+  $("#modelNotice").textContent = message;
+  $("#modelNotice").classList.toggle("error", error);
+}
+
+function updateModelProgress(job) {
+  const progress = $("#modelRows progress");
+  if (!progress) return;
+  const meta = progress.previousElementSibling;
+  if (job.total > 0 && !job.cancelling) {
+    progress.value = job.completed / job.total;
+    meta.textContent = modelText("当前分层 ", "Layer ") + Math.floor(progress.value * 100) + "%";
+  } else {
+    progress.removeAttribute("value");
+    meta.textContent = job.message;
+  }
+  progress.setAttribute("aria-label", meta.textContent);
+}
+
+function renderModels(data) {
+  const rows = $("#modelRows");
+  const job = data.job;
+  $("#modelListTitle").textContent = modelText("本机模型", "Local models") + " · " + data.models.length;
+  const scroll = rows.scrollTop;
+  rows.replaceChildren();
+  for (const model of data.models) {
+    const active = model.tag === data.current;
+    const downloading = job?.running && job.tag === model.tag;
+    const row = document.createElement("div");
+    row.className = "model-row";
+    row.setAttribute("role", "listitem");
+    const description = document.createElement("div");
+    description.className = "model-description";
+    description.textContent = model.label;
+    description.title = model.tag;
+    const meta = document.createElement("span");
+    meta.className = "model-meta";
+    meta.textContent = model.installed ? modelText("已下载", "Installed")
+      : modelText("约 ", "~") + model.gb.toFixed(1) + " GB";
+    description.append(meta);
+    if (downloading) description.append(document.createElement("progress"));
+    const action = document.createElement(active ? "span" : "button");
+    if (active) {
+      row.setAttribute("aria-current", "true");
+      action.className = "model-current";
+      action.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>';
+      action.append(modelText("使用中", "In use"));
+    } else {
+      action.type = "button";
+      action.className = "model-action";
+      action.dataset.tag = model.tag;
+      action.dataset.action = downloading ? "cancel" : model.installed ? "current" : "download";
+      if (downloading) {
+        action.textContent = job.can_cancel ? modelText("取消", "Cancel") : modelText("下载中", "Downloading");
+        action.disabled = !job.can_cancel;
+      } else if (model.installed) {
+        action.textContent = modelText("使用", "Use");
+      } else {
+        action.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>';
+        action.append(modelText("下载", "Download"));
+        action.disabled = !data.can_download || Boolean(job?.running);
+      }
+      action.setAttribute("aria-label", action.textContent + " " + model.label);
+    }
+    row.append(description, action);
+    rows.append(row);
+  }
+  rows.scrollTop = scroll;
+  displayModel(data.current);
+  if (job?.running) {
+    updateModelProgress(job);
+    modelNotice(modelText("关闭设置后会继续下载，请保持应用运行。", "Downloads continue while the app stays open."));
+  } else if (job?.error && !data.models.some(m => m.tag === job.tag && m.installed)) {
+    modelNotice(job.tag + " · " + job.error, !job.cancelling);
+  } else {
+    modelNotice(data.notice);
+  }
+}
+
+function pollModelDownload(revision) {
+  clearTimeout(modelPicker.timer);
+  modelPicker.timer = setTimeout(async () => {
+    if (!$("#chatSettings").open || revision !== modelPicker.revision) return;
+    try {
+      const job = await modelRequest("/download");
+      if (revision !== modelPicker.revision) return;
+      if (!job?.running || job.tag !== modelPicker.inventory.job.tag) return loadModels();
+      updateModelProgress(job);
+      pollModelDownload(revision);
+    } catch (err) {
+      if (revision === modelPicker.revision) modelNotice(err.message, true);
+    }
+  }, 750);
+}
+
+async function loadModels() {
+  const revision = ++modelPicker.revision;
+  clearTimeout(modelPicker.timer);
+  $("#modelRefresh").disabled = true;
+  $("#modelRows").inert = true;
+  modelNotice(modelText("正在读取本机模型…", "Checking local models…"));
+  try {
+    const data = await modelRequest("");
+    if (revision !== modelPicker.revision) return;
+    $("#localModels").hidden = !data.enabled;
+    if (!data.enabled) return;
+    modelPicker.inventory = data;
+    renderModels(data);
+    if (data.job?.running) pollModelDownload(revision);
+  } catch (err) {
+    if (revision === modelPicker.revision) modelNotice(err.message, true);
+  } finally {
+    if (revision === modelPicker.revision) {
+      $("#modelRefresh").disabled = false;
+      $("#modelRows").inert = false;
+    }
+  }
+}
+
+$("#modelRows").onclick = async event => {
+  const button = event.target.closest("button[data-action]");
+  if (!button || button.disabled) return;
+  const { action, tag } = button.dataset;
+  const auth = state.auth;
+  const revision = ++modelPicker.revision;
+  const data = modelPicker.inventory;
+  clearTimeout(modelPicker.timer);
+  $("#modelRows").inert = true;
+  $("#modelRefresh").disabled = true;
+  modelNotice(modelText("正在处理…", "Working…"));
+  try {
+    const result = await modelRequest("/" + action, tag);
+    if (auth !== state.auth) return;
+    if (action === "current") displayModel(result.current);
+    if (revision !== modelPicker.revision) return $("#chatSettings").open && loadModels();
+    if (action === "current") data.current = result.current;
+    if (action === "download") data.job = result;
+    if (action === "cancel") Object.assign(data.job, {
+      can_cancel: false, cancelling: true, message: modelText("正在取消…", "Cancelling…"),
+    });
+    renderModels(data);
+    if (data.job?.running) pollModelDownload(revision);
+  } catch (err) {
+    if (revision === modelPicker.revision) {
+      modelNotice(err.message, true);
+      if (data.job?.running) pollModelDownload(revision);
+    }
+  } finally {
+    if (revision === modelPicker.revision) {
+      $("#modelRows").inert = false;
+      $("#modelRefresh").disabled = false;
+    }
+  }
+};
+$("#modelRefresh").onclick = loadModels;
+$("#chatSettings").addEventListener("close", () => clearTimeout(modelPicker.timer));
+$("#settingsBtn").onclick = $("#modelInfo").onclick = () => {
+  $("#modelRows").replaceChildren();
+  $("#modelListTitle").textContent = modelText("本机模型", "Local models");
+  $("#localModels").hidden = false;
+  $("#chatSettings").showModal();
+  loadModels();
+};
+
 $("#accountBtn").onclick = () => $("#accountDialog").showModal();
 function showMatches() {
   const list = $("#historyMatches");

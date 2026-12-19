@@ -16,8 +16,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("LegalAIDebate")]
 [assembly: AssemblyDescription("法学 AI 辩体 · Windows x64 测试版")]
 [assembly: AssemblyProduct("LegalAIDebate")]
-[assembly: AssemblyVersion("1.3.2.0")]
-[assembly: AssemblyFileVersion("1.3.2.0")]
+[assembly: AssemblyVersion("1.3.3.0")]
+[assembly: AssemblyFileVersion("1.3.3.0")]
 
 sealed class DebateWindow : Form {
     static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;

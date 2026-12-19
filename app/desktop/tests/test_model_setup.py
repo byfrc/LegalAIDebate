@@ -9,7 +9,9 @@ from unittest.mock import patch
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from model_setup import CATALOG, DEFAULT_URL, ModelSetup, download_failure, install_runtime
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+from app.ollama_local import CATALOG, DEFAULT_URL, download_failure
+from model_setup import ModelSetup, install_runtime
 
 
 class Onboarding(unittest.TestCase):
