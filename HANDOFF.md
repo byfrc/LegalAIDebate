@@ -1,6 +1,13 @@
 # LegalAIDebate 开发交接
 
-更新于 2026-12-19。当前桌面版为 [v1.3.3](https://github.com/byfrc/LegalAIDebate/releases/tag/v1.3.3)，沿用 SQLite v8 和内置 Ollama。dist 内旧的 v1.3 和 v1.4 为历史试验包，请勿混用。v1.3 测试版的 SQLite v9 无法直接由本版读取。
+当前桌面版为 [v1.4.1](https://github.com/byfrc/LegalAIDebate/releases/tag/v1.4.1)。沿用 SQLite v8，无法直接读取早期试验版 SQLite v9。升级前请先备份业务数据。
+
+## v1.4.1 离线分享、个人 API 和计小白图标
+
+- 「我的助教」支持已发布版本的 ZIP 导出、静态预览和独立副本导入。入口见 `app/frontend/agent-share.js`、`app/backend/app/agent_share.py` 和 `agent_package.py`。导入记录与暂存表在数据库初始化时创建。接收方重建资料索引，使用自己的模型设置。
+- 本机模型和个人 API 可切换。凭据存放在系统凭据库，详见[个人 API 使用说明](PERSONAL_API.md)。
+- 两端应用图标在 `app/desktop/icons/`。Mac 使用 ICNS，Windows 应用、安装程序和卸载程序使用 ICO。
+- 本地验证通过 183 项后端测试和 18 项桌面端测试。安装包中的 Mac 和 Windows 后端均通过隔离账号的分享包导入、索引和导出测试，Windows 后端使用 Wine 验证。
 
 ## v1.3.3 工作台模型管理与 Markdown
 
@@ -87,6 +94,8 @@ v1.2 构建验收从只读挂载的 Apple Silicon DMG 和 Wine 中从 0.1.11 覆
 [双接入实施记录](docs/handoff/DUAL_MODEL_ACCESS_PLAN_2026-12-12.md)仅作历史参考。v1.2 从应用菜单选择本机模型，未集成会话级 API 配置。
 
 ## 自制辩体跨用户分享
+
+以下为原始设计。v1.4.1 已实现文件分享，当前操作见[离线分享自制助教](README.md#离线分享自制助教)。在线分享链接尚未实现。
 
 **目标。** 甲在 Mac 上制作并发布辩体，乙在自己的 Windows 电脑上收到后，能用自己的账号、本机模型和资料开始对话，也能修改自己的副本。建议分两步交付：先做可通过邮件、聊天工具或 U 盘传递的分享文件，再用独立的 HTTPS 服务提供可撤销的分享链接。两种入口使用同一种包和同一套导入逻辑。
 

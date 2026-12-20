@@ -22,6 +22,11 @@ def _row_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
     return item
 
 
+_SELECT_AGENT = """SELECT agents.*,
+    (SELECT source_version FROM agent_imports WHERE agent_imports.agent_id=agents.agent_id)
+    AS imported_version FROM agents """
+
+
 def list_agents(
     db_path: Path,
     username: str,
@@ -35,7 +40,7 @@ def list_agents(
         params.append(normalize_subject(subject))
     with get_conn(db_path) as conn:
         rows = conn.execute(
-            f"SELECT * FROM agents WHERE {' AND '.join(conditions)} "
+            f"{_SELECT_AGENT} WHERE {' AND '.join(conditions)} "
             "ORDER BY updated_at DESC, name COLLATE NOCASE",
             tuple(params),
         ).fetchall()
@@ -49,7 +54,7 @@ def get_agent(
 ) -> dict[str, Any] | None:
     with get_conn(db_path) as conn:
         row = conn.execute(
-            "SELECT * FROM agents WHERE agent_id = ? AND owner_username = ?",
+            _SELECT_AGENT + "WHERE agent_id = ? AND owner_username = ?",
             (agent_id, normalize_username(username)),
         ).fetchone()
     return _row_dict(row)
@@ -62,9 +67,12 @@ def create_agent(
     fields: dict[str, Any],
     *,
     publish: bool = True,
+    agent_id: str | None = None,
+    imported_version: int | None = None,
+    package_hash: str | None = None,
 ) -> dict[str, Any]:
     fields = AgentSpec.model_validate(fields).model_dump()
-    agent_id = str(uuid.uuid4())
+    agent_id = agent_id or str(uuid.uuid4())
     now = now_iso()
     values = [fields.get(key) if key != "template" else (fields.get(key) or "tutor") for key in AGENT_FIELDS]
     values[-1] = int(bool(values[-1]))
@@ -88,7 +96,19 @@ def create_agent(
             ),
         )
         initialize_version(conn, agent_id, username, fields, publish=publish)
-    return get_agent(db_path, agent_id, username)  # type: ignore[return-value]
+        if package_hash is not None:
+            claimed = conn.execute("DELETE FROM agent_import_staging WHERE agent_id = ? AND package_hash = ?",
+                                   (agent_id, package_hash))
+            if claimed.rowcount != 1:
+                raise RuntimeError("导入已被另一个任务接管。")
+        if imported_version is not None:
+            conn.execute("""INSERT INTO agent_imports
+                (agent_id, owner_username, subject, package_hash, source_version, imported_at)
+                VALUES (?, ?, ?, ?, ?, ?)""",
+                (agent_id, normalize_username(username), normalize_subject(subject),
+                 package_hash, imported_version, now))
+        result = conn.execute(_SELECT_AGENT + "WHERE agent_id = ?", (agent_id,)).fetchone()
+        return _row_dict(result)
 
 
 def update_agent(
@@ -117,6 +137,7 @@ def delete_agent(db_path: Path, agent_id: str, username: str) -> bool:
 def snapshot_agent(agent: dict[str, Any], version: dict[str, Any]) -> dict[str, Any]:
     return {
         **version["spec"],
+        **({"imported_version": agent["imported_version"]} if agent.get("imported_version") else {}),
         "agent_id": agent["agent_id"],
         "agent_version_id": version["version_id"],
         "version_number": version["version_number"],

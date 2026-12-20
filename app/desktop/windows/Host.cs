@@ -14,10 +14,10 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("LegalAIDebate")]
-[assembly: AssemblyDescription("法学 AI 辩体 · Windows x64 v1.4.0")]
+[assembly: AssemblyDescription("法学 AI 辩体 · Windows x64 v1.4.1")]
 [assembly: AssemblyProduct("LegalAIDebate")]
-[assembly: AssemblyVersion("1.4.0.0")]
-[assembly: AssemblyFileVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.4.1.0")]
+[assembly: AssemblyFileVersion("1.4.1.0")]
 
 sealed class DebateWindow : Form {
     static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
@@ -34,6 +34,7 @@ sealed class DebateWindow : Form {
     bool closing, switching;
     public DebateWindow() {
         Text = "法学 AI 辩体";
+        Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         var area = Screen.FromPoint(Cursor.Position).WorkingArea;
         StartPosition = FormStartPosition.Manual;
         Size = new Size(Math.Min(1440, area.Width), Math.Min(920, area.Height));

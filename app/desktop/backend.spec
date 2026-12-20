@@ -11,4 +11,5 @@ pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="DebateBackend",
           console=True, target_arch="arm64", upx=False)
 coll = COLLECT(exe, a.binaries, a.datas, name="DebateBackend", upx=False)
-app = BUNDLE(coll, name="LegalAIDebate.app", bundle_identifier="cn.legalaidebate.desktop")
+app = BUNDLE(coll, name="LegalAIDebate.app", icon=str(desktop / "icons/JiXiaobai.icns"),
+             bundle_identifier="cn.legalaidebate.desktop")

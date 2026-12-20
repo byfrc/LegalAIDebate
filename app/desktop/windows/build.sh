@@ -50,7 +50,7 @@ PY
 refs=()
 for lib in refs/*.dll payload/Microsoft.Web.WebView2.*.dll; do refs+=("-reference:$lib"); done
 compilers=(tools/dotnet/sdk/*/Roslyn/bincore/csc.dll)
-tools/dotnet/dotnet "${compilers[0]}" -nologo -noconfig -nostdlib+ -target:winexe -platform:x64 -optimize+ "-win32manifest:$src/host.manifest" -out:payload/LegalAIDebate.exe "${refs[@]}" "$src/Host.cs"
+tools/dotnet/dotnet "${compilers[0]}" -nologo -noconfig -nostdlib+ -target:winexe -platform:x64 -optimize+ "-win32manifest:$src/host.manifest" "-win32icon:$src/../icons/JiXiaobai.ico" -out:payload/LegalAIDebate.exe "${refs[@]}" "$src/Host.cs"
 asset="$root/dist/release-assets/OllamaSetup.exe"
 if [[ ! -f "$asset" ]]; then
   curl -fL --retry 3 -o "$asset.partial" https://github.com/ollama/ollama/releases/download/v0.40.17/OllamaSetup.exe
@@ -65,6 +65,6 @@ cat /etc/ssl/cert.pem > "$work/cache/code-signing-roots.pem"
 openssl x509 -inform DER -in "$cert" >> "$work/cache/code-signing-roots.pem"
 osslsigncode verify -CAfile "$work/cache/code-signing-roots.pem" -in "$asset" > "$work/cache/ollama-signature.log"
 # Publish a complete installer atomically, including same-version repair builds.
-out="$root/dist/windows/LegalAIDebate-v1.4.0-windows-x64-setup.exe"
+out="$root/dist/windows/LegalAIDebate-v1.4.1-windows-x64-setup.exe"
 makensis -V2 "-DOUTPUT_FILE=$out.partial" -NOCD "$src/installer.nsi"
 mv -f "$out.partial" "$out"

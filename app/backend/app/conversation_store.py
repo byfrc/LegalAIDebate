@@ -467,6 +467,18 @@ def init_db(db_path: Path, legacy_owner_username: str = "admin") -> bool:
             conn.execute("PRAGMA user_version = 8")
         from .image_attachments import init_attachments
         init_attachments(conn)
+        # Additive metadata, like attachments. Keep existing v8 databases readable.
+        conn.execute("""CREATE TABLE IF NOT EXISTS agent_imports (
+            agent_id TEXT PRIMARY KEY REFERENCES agents(agent_id) ON DELETE CASCADE,
+            owner_username TEXT NOT NULL, subject TEXT NOT NULL,
+            package_hash TEXT, source_version INTEGER NOT NULL, imported_at TEXT NOT NULL,
+            UNIQUE(owner_username, subject, package_hash)
+        )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS agent_import_staging (
+            agent_id TEXT PRIMARY KEY, image_id TEXT, owner_username TEXT NOT NULL,
+            subject TEXT NOT NULL, package_hash TEXT NOT NULL,
+            UNIQUE(owner_username, subject, package_hash)
+        )""")
         if conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
             raise RuntimeError("数据库迁移外键检查失败，已回滚。")
 

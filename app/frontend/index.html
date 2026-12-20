@@ -2,20 +2,21 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <title>法学学习助手 v1.4.0 · 学习工作台</title>
+  <title>法学学习助手 v1.4.1 · 学习工作台</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="icon" href="./gemma4-logo.png">
+  <link rel="icon" href="./workspace/ji-xiaobai-icon.png">
   <meta name="theme-color" content="#f7f8fb" />
-  <link rel="stylesheet" href="./styles.css?v=1.4.0" />
+  <link rel="stylesheet" href="./styles.css?v=1.4.1" />
   <link rel="stylesheet" href="./workspace/layout.css?v=settings-2">
   <link rel="stylesheet" href="./workspace/keys.css?v=settings-2">
+  <link rel="stylesheet" href="./workspace/agent-share.css">
   <link rel="stylesheet" href="./vendor/katex/katex.min.css"/>
 </head>
 <body>
   <section id="loginScreen" class="login-screen">
     <div class="login-panel">
       <div class="login-brand">
-        <span class="login-brand-mark"><img src="./gemma4-logo.png" alt="Gemma4 Logo"></span>
+        <span class="login-brand-mark"><img src="./workspace/ji-xiaobai-icon.png" alt="计小白"></span>
         <strong>法学学习助手</strong>
       </div>
       <div class="login-copy">
@@ -230,7 +231,7 @@
   <dialog id="knowledgeDialog">
     <div class="dialog-head">
       <div>
-        <span class="eyebrow">LEGAL KNOWLEDGE BASE · v1.4.0</span>
+        <span class="eyebrow">LEGAL KNOWLEDGE BASE · v1.4.1</span>
         <h2 data-i18n="knowledge_title">知识库管理</h2>
       </div>
       <div class="dialog-head-actions">
@@ -277,7 +278,10 @@
     </div>
     <div class="agents-dialog-body">
       <section class="agents-list-pane">
-        <div class="agents-list-head"><b>已创建</b><button id="newAgentBtn" class="agent-primary" type="button">＋ 新建助教</button></div>
+        <div class="agents-list-head"><b>已创建</b>
+          <input id="agentImportFile" type="file" accept=".zip,application/zip" hidden>
+          <button id="agentImportBtn" class="agent-secondary" type="button">导入助教</button>
+          <button id="newAgentBtn" class="agent-primary" type="button">＋ 新建助教</button></div>
         <div id="agentsList" class="agents-list"></div>
       </section>
       <section id="agentEditorPane" class="agent-editor-pane is-hidden">
@@ -353,6 +357,20 @@
     </div>
   </dialog>
 
+  <dialog id="agentShare" class="work-dialog" aria-labelledby="shareTitle">
+    <header class="wd-head">
+      <h2 id="shareTitle">分享助教</h2>
+      <button type="button" class="icon-btn" id="shareClose" aria-label="关闭">×</button>
+    </header>
+    <div id="shareBody"></div>
+    <p id="shareStatus" role="status"></p>
+    <footer>
+      <span id="shareTotal"></span>
+      <button type="button" class="agent-secondary" id="shareCancel">取消</button>
+      <button type="button" class="agent-primary" id="shareConfirm">导出分享包</button>
+    </footer>
+  </dialog>
+
   <script>window.__API_BASE__ = "/api";</script>
   <script src="./vendor/marked.umd.js"></script>
   <script src="./vendor/purify.min.js"></script>
@@ -362,6 +380,7 @@
   <script src="./vendor/katex/contrib/auto-render.min.js"></script>
   <script src="./personal.js?v=settings-2"></script>
   <script src="./keys.js?v=settings-2"></script>
-  <script src="./app.js?v=settings-2"></script>
+  <script src="./app.js?v=share-1"></script>
+  <script src="./agent-share.js?v=1"></script>
 </body>
 </html>

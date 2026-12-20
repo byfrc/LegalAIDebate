@@ -1,0 +1,37 @@
+.agents-list-head { flex-wrap: wrap; }
+.agents-list-head b { margin-right: auto; }
+#agentShare {
+  width: min(560px, calc(100vw - 28px));
+  max-height: 88dvh;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 16px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+#agentShare[open] { display: flex; flex-direction: column; }
+#agentShare::backdrop { background: #16294570; }
+#agentShare header, #agentShare footer { padding: 15px 21px; margin: 0; gap: 10px; }
+#agentShare header { border-bottom: 1px solid #e6ebf3; }
+#agentShare footer { border-top: 1px solid #e6ebf3; display: flex; align-items: center; flex-wrap: wrap; }
+#shareTotal { margin-right: auto; font-size: 12px; color: #50617b; }
+#shareBody { padding: 18px 21px; overflow-y: auto; overflow-wrap: anywhere; color: #465971; }
+#shareBody h3 { color: #20334e; font-size: 17px; margin: 0; }
+#shareBody h4 { margin: 18px 0 6px; color: #273d59; font-size: 13px; }
+#shareBody small { font-size: 12px; color: #62758f; }
+#shareBody p { margin: 6px 0; white-space: pre-wrap; }
+#shareBody details { margin-top: 10px; }
+#shareBody summary { color: #295cb6; cursor: pointer; font-weight: 600; }
+#shareBody pre { background: #f6f8fb; border-radius: 8px; padding: 10px; max-height: 215px; overflow: auto; white-space: pre-wrap; font: 12px/1.65 monospace; }
+#shareBody .share-notice { margin: 16px 0 0; padding: 12px; border-radius: 9px; background: #eff5ff; color: #345481; font-size: 12px; }
+#shareBody .share-resource { display: flex; gap: 9px; align-items: center; border-bottom: 1px solid #eef2f7; padding: 9px 0; }
+#shareBody .share-resource span { flex: 1; min-width: 0; }
+#shareBody .share-resource input { flex: none; width: 16px; height: 16px; accent-color: #3569df; }
+#shareBody img { width: 54px; height: 36px; object-fit: cover; border-radius: 5px; }
+#shareStatus { margin: 0; padding: 0 21px 12px; color: #345481; }
+#shareStatus:empty, #agentShare [hidden] { display: none; }
+#shareStatus.error { color: #ac293b; }
+@media(max-width: 480px) {
+  #shareTotal:not(:empty) { width: 100%; }
+  #agentShare footer { justify-content: flex-end; }
+}

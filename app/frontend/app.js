@@ -557,7 +557,7 @@ function changeLanguage(lang) {
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
   $("#libraryQuery").placeholder = lang === "zh" ? "民法典第577条、指导案例1号或公报案名" : "Chinese statute, article or case title";
   $("#libraryQuery").setAttribute("aria-label", $("#libraryQuery").placeholder);
-  document.title = copy.brand_name + " v1.4.0 · " + copy.workspace_label;
+  document.title = copy.brand_name + " v1.4.1 · " + copy.workspace_label;
   $("#zhBtn").classList.toggle("active", lang === "zh");
   $("#enBtn").classList.toggle("active", lang === "en");
   document.querySelectorAll("[data-i18n]").forEach((element) => {
@@ -798,6 +798,12 @@ window.addEventListener("message", async (event) => {
   }
   const cloud = action.kind === "generate_text"
     ? personal.requestOptions(actionImages, { evidence: event.data.payload?.use_rag !== false }) : null;
+  if (chat.agent_config.imported_version && ["generate_text", "export_text", "retrieve_knowledge"].includes(action.kind)) {
+    if (!agentShare.authorize(frame, action.kind, actionImages.length, cloud, chat.use_public_knowledge)) {
+      reply(false, null, "未授权本次操作。");
+      return;
+    }
+  }
   updateStatus(`${action.label}进行中…`, "loading");
   try {
     const response = await apiFetch(`/conversations/${chat.id}/workspace/actions`, {
@@ -1482,6 +1488,11 @@ function renderAgents() {
     const versionLabel = agent.published_version_id ? `已发布 v${agent.published_version_number}` : "尚未发布";
     description.textContent = `${agent.description || agent.role} · ${versionLabel}${agent.current_draft_version_id ? " · 有草稿" : ""}`;
     copy.append(name, description);
+    if (agent.imported_version) {
+      const source = document.createElement("small");
+      source.textContent = `外部导入 · 来源 v${agent.imported_version}`;
+      copy.append(source);
+    }
     const actions = document.createElement("div");
     actions.className = "agent-list-actions";
     const action = (label, title, handler, danger = false) => {
@@ -1497,6 +1508,7 @@ function renderAgents() {
       action(agent.published_version_id ? "开始" : "完善草稿", "使用发布版本或完善草稿", () => agent.published_version_id ? startAgent(agent) : editAgent(agent)),
       action("编辑", "编辑 Agent", () => editAgent(agent)),
       action("知识库", "管理此 Agent 的专属知识库", () => manageAgentKnowledge(agent)),
+      action("分享", "导出已发布版本", () => agentShare.open(agent)),
       action("复制", "复制 Agent 和专属资料", () => copyAgent(agent)),
       action("删除", "删除 Agent 和专属资料", () => removeAgent(agent), true),
     );
@@ -1581,7 +1593,7 @@ function confirmAgentEditorChange() {
 
 function setAgentEditorBusy(busy) {
   agentEditor.busy = busy;
-  document.querySelectorAll("#agentForm input, #agentForm select, #agentForm textarea, #agentForm button, #agentVersionPane button, #agentVersionPane select, #agentBuilderForm textarea, #agentBuilderForm select, #agentBuilderForm button:not(#cancelAgentBuildBtn), #applyAgentBuildBtn, #newAgentBtn, .agent-list-actions button")
+  document.querySelectorAll("#agentForm input, #agentForm select, #agentForm textarea, #agentForm button, #agentVersionPane button, #agentVersionPane select, #agentBuilderForm textarea, #agentBuilderForm select, #agentBuilderForm button:not(#cancelAgentBuildBtn), #applyAgentBuildBtn, #newAgentBtn, #agentImportBtn, .agent-list-actions button")
     .forEach((control) => { control.disabled = busy || control.dataset.unavailable === "true"; });
   $("#previewAgentPageBtn").disabled = busy || !agentEditor.workspace;
 }

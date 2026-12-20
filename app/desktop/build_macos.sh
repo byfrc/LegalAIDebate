@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../.."
 test "$(uname -sm)" = "Darwin arm64" || { echo "需要 Apple Silicon Mac" >&2; exit 1; }
 build="$PWD/dist/desktop-build"
 release="$PWD/dist/macos"
-version=1.4.0
+version=1.4.1
 mkdir -p "$build" "$release"
 [[ -x "$build/venv/bin/python" ]] || python3.11 -m venv "$build/venv"
 python="$build/venv/bin/python"
@@ -19,13 +19,13 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 -O app/desktop/main.
 plist="$bundle/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable DebateWindow" "$plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
-/usr/libexec/PlistBuddy -c "Add :CFBundleVersion string 140" "$plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleVersion string 141" "$plist"
 /usr/libexec/PlistBuddy -c "Delete :LSBackgroundOnly" "$plist"
 /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string 13.0" "$plist"
 /usr/libexec/PlistBuddy -c "Add :NSHighResolutionCapable bool true" "$plist"
 frontend="$bundle/Contents/Resources/frontend"
 mkdir -p "$frontend/vendor/katex/fonts" "$frontend/vendor/katex/contrib" "$frontend/examples"
-cp app/frontend/{index.html,app.js,keys.js,personal.js,model_reference.json,styles.css,gemma4-logo.png,workspace_markdown_runtime.js} "$frontend/"
+cp app/frontend/{index.html,app.js,personal.js,keys.js,model_reference.json,agent-share.js,styles.css,gemma4-logo.png,workspace_markdown_runtime.js} "$frontend/"
 cp -R app/frontend/workspace "$frontend/"
 cp app/frontend/examples/debate-compare.json "$frontend/examples/"
 cp app/frontend/vendor/{marked.umd.js,purify.min.js,marked.LICENSE.md,purify.LICENSE} "$frontend/vendor/"
@@ -44,9 +44,18 @@ cp "$archive" "$bundle/Contents/Resources/Ollama-darwin.zip"
 codesign --force --sign - "$bundle/Contents/MacOS/DebateBackend"
 codesign --force --sign - "$bundle"
 codesign --verify --deep --strict "$bundle"
+cp app/desktop/icons/JiXiaobai.icns "$stage/image/.VolumeIcon.icns"
 ln -s /Applications "$stage/image/Applications"
 name="LegalAIDebate-v$version-arm64.dmg"
-hdiutil create -quiet -fs HFS+ -format UDZO -volname "LegalAIDebate $version" -srcfolder "$stage/image" "$build/$name" -ov
+hdiutil create -quiet -fs HFS+ -format UDRW -volname "LegalAIDebate $version" -srcfolder "$stage/image" "$stage/writable.dmg"
+# Finder reads the custom-icon flag from the root of the mounted volume.
+mkdir "$stage/mount"
+hdiutil attach -quiet -nobrowse -mountpoint "$stage/mount" "$stage/writable.dmg"
+trap 'hdiutil detach -quiet "$stage/mount" && rm -rf "$stage"' EXIT
+SetFile -a C "$stage/mount"
+hdiutil detach -quiet "$stage/mount"
+trap 'rm -rf "$stage"' EXIT
+hdiutil convert -quiet "$stage/writable.dmg" -format UDZO -o "$build/$name" -ov
 hdiutil verify -quiet "$build/$name"
 mv -f "$build/$name" "$release/$name"
 shasum -a 256 "$release/$name"

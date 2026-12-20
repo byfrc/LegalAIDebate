@@ -388,6 +388,7 @@ class AgentVersionResponse(BaseModel):
 
 
 class AgentSummary(AgentFields):
+    imported_version: int | None = None
     agent_id: str
     subject: SubjectKey
     created_at: str

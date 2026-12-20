@@ -38,7 +38,7 @@ def _metadata(row: sqlite3.Row) -> dict:
 
 
 def save_image(db_path: Path, image_dir: Path, owner: str, original_name: str,
-               content: bytes, purpose: str = "chat") -> dict:
+               content: bytes, purpose: str = "chat", *, reserved_id: uuid.UUID | None = None) -> dict:
     if not content or len(content) > MAX_IMAGE_BYTES:
         raise ValueError("图片大小需在 1 字节至 8 MB 之间。")
     if purpose not in {"chat", "agent", "workspace"}:
@@ -59,7 +59,7 @@ def save_image(db_path: Path, image_dir: Path, owner: str, original_name: str,
             image.save(output, format="JPEG", quality=85, optimize=True)
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
         raise ValueError("图片文件损坏或格式不受支持。") from exc
-    image_id = uuid.uuid4().hex
+    image_id = (reserved_id or uuid.uuid4()).hex
     filename = image_id + ".jpg"
     image_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(image_dir, 0o700)

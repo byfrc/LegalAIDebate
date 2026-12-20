@@ -2,9 +2,9 @@ Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "x64.nsh"
-Name "法学 AI 辩体 v1.4.0"
+Name "法学 AI 辩体 v1.4.1"
 !ifndef OUTPUT_FILE
-!define OUTPUT_FILE "../windows/LegalAIDebate-v1.4.0-windows-x64-setup.exe"
+!define OUTPUT_FILE "../windows/LegalAIDebate-v1.4.1-windows-x64-setup.exe"
 !endif
 OutFile "${OUTPUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\LegalAIDebate"
@@ -13,12 +13,14 @@ SetCompressor lzma
 SetCompressorDictSize 32
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "1.4.0.0"
+VIProductVersion "1.4.1.0"
 VIAddVersionKey "ProductName" "LegalAIDebate"
-VIAddVersionKey "ProductVersion" "1.4.0"
-VIAddVersionKey "FileVersion" "1.4.0.0"
+VIAddVersionKey "ProductVersion" "1.4.1"
+VIAddVersionKey "FileVersion" "1.4.1.0"
 VIAddVersionKey "FileDescription" "LegalAIDebate Windows x64 安装程序"
 VIAddVersionKey "LegalCopyright" "LegalAIDebate"
+!define MUI_ICON "${__FILEDIR__}/../icons/JiXiaobai.ico"
+!define MUI_UNICON "${__FILEDIR__}/../icons/JiXiaobai.ico"
 !define MUI_ABORTWARNING
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
@@ -53,7 +55,7 @@ Section "安装"
   CreateShortcut "$SMPROGRAMS\法学 AI 辩体.lnk" "$INSTDIR\LegalAIDebate.exe"
   CreateShortcut "$DESKTOP\法学 AI 辩体.lnk" "$INSTDIR\LegalAIDebate.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "DisplayName" "法学 AI 辩体"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "DisplayVersion" "1.4.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "DisplayVersion" "1.4.1"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "DisplayIcon" "$INSTDIR\LegalAIDebate.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "UninstallString" '"$INSTDIR\Uninstall.exe"'

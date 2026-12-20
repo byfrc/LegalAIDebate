@@ -11,10 +11,10 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from . import personal_api
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import httpx
 
+from . import agent_share, personal_api
 from .auth import (
     AuthSession,
     LoginRateLimiter,
@@ -130,7 +130,7 @@ login_rate_limiter = LoginRateLimiter(
 rag_manager = SubjectRAGManager(settings)
 agent_rag_manager = AgentRAGManager(settings)
 
-app = FastAPI(title=settings.app_name, version="1.4.0")
+app = FastAPI(title=settings.app_name, version="1.4.1")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -327,6 +327,10 @@ def agent_response(agent: dict) -> AgentSummary:
                         workspace=(active or {}).get("spec", {}).get("workspace"),
                         file_count=files, chunk_count=chunks,
                         published_version_number=published["version_number"] if published else None)
+
+
+app.include_router(agent_share.router(settings, require_auth, get_agent_for_user,
+                                      lambda: agent_rag_manager))
 
 
 def normalize_agent_fields(fields: dict, owner: str) -> dict:
@@ -688,6 +692,7 @@ async def copy_agent(
         source["subject"],
         fields,
         publish=bool(source["published_version_id"]),
+        imported_version=source.get("imported_version"),
     )
     source_dir = settings.agent_knowledge_dir_for(user.username, agent_id)
     target_dir = settings.agent_knowledge_dir_for(user.username, copied["agent_id"])

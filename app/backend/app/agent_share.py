@@ -1,0 +1,233 @@
+"""Authenticated local sharing. Preview never mounts a workspace or parses documents."""
+import hashlib
+import hmac
+import logging
+import uuid
+from threading import Lock
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import agent_package as package
+from .agent_spec import AgentSpec
+from .agent_store import create_agent
+from .agent_versioning import get_published_version
+from .conversation_store import get_conn
+from .document_parser import SUPPORTED_DOCUMENT_SUFFIXES, DocumentParseError
+from .image_attachments import delete_image, get_owned_image, save_image, validate_agent_image
+
+_import_lock = Lock()
+log = logging.getLogger(__name__)
+
+
+class ExportSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version_id: str
+    documents: dict[str, str] = Field(default_factory=dict, max_length=package.MAX_DOCS)
+    background: str | None = None
+
+
+def _published(settings, agent, user):
+    version = get_published_version(settings.conversation_db_path, agent["agent_id"], user.username)
+    if not version:
+        raise HTTPException(409, "请先发布助教，再分享已发布版本。")
+    spec = AgentSpec.model_validate(version["spec"])
+    image_id = spec.workspace.background_image_id if spec.workspace else None
+    if image_id:
+        spec.workspace.background_image_id = None
+    return version, spec, image_id
+
+
+def _read_background(settings, user, image_id):
+    if image_id:
+        try:
+            validate_agent_image(settings.conversation_db_path, settings.image_dir, user.username, image_id)
+        except ValueError:
+            return None
+        image = get_owned_image(settings.conversation_db_path, settings.image_dir, image_id, user.username)
+        if image:
+            return image[1]
+    return None
+
+
+def _files(settings, user, agent_id):
+    root = settings.agent_knowledge_dir_for(user.username, agent_id)
+    return {p.name: p for p in sorted(root.iterdir()) if not p.is_symlink()
+            and p.is_file() and p.suffix.lower() in SUPPORTED_DOCUMENT_SUFFIXES}
+
+
+def _preview_file(path, limit):
+    result = dict(name=path.name, size=path.stat().st_size)
+    try:
+        package.document_name(path.name)
+    except package.PackageError:
+        return dict(result, error="请先更改文件名")
+    if not 0 < result["size"] <= limit:
+        return dict(result, error="文件过大或为空")
+    try:
+        with path.open("rb") as handle:
+            return dict(result, sha256=hashlib.file_digest(handle, "sha256").hexdigest())
+    except OSError:
+        return dict(result, error="文件不可读")
+
+
+def _export(settings, agent, user, selection):
+    version, spec, image_id = _published(settings, agent, user)
+    changed = HTTPException(409, "发布版本或所选资源已变化，请重新打开分享窗口。")
+    if selection.version_id != version["version_id"]:
+        raise changed
+    image = None
+    if selection.background is not None:
+        image = _read_background(settings, user, image_id)
+        if not image or package.digest(image) != selection.background:
+            raise changed
+    paths = _files(settings, user, agent["agent_id"])
+    remaining = package.MAX_PACKAGE - len(image or b"")
+    docs, seen = {}, set()
+    for name, expected in selection.documents.items():
+        key = package.document_name(name)
+        if key in seen:
+            raise package.PackageError("所选资料在其他设备上可能重名，请先改名。")
+        seen.add(key)
+        path = paths.get(name)
+        if not path:
+            raise changed
+        with path.open("rb") as stream:
+            data = stream.read(min(remaining, settings.max_upload_mb * package.MB) + 1)
+        if not data or len(data) > min(remaining, settings.max_upload_mb * package.MB):
+            raise package.PackageError("所选文件过大或为空，请重新选择。")
+        if package.digest(data) != expected:
+            raise changed
+        docs[name] = data
+        remaining -= len(data)
+    return package.pack(spec, user.subject, version["version_number"], docs, image)
+
+
+def _read_upload(file):
+    content = file.file.read(package.MAX_PACKAGE + 1)
+    if len(content) > package.MAX_PACKAGE:
+        raise HTTPException(413, "分享包不能超过 64 MB。")
+    return content
+
+
+def _ticket(settings, user, digest):
+    # Bind confirmation to the exact bytes, account and subject, without storing uploads.
+    message = package.encode(["agent-import-v1", user.username, user.subject, digest])
+    return hmac.digest(settings.auth_secret_key.encode(), message, "sha256").hex()
+
+
+def _inspect(settings, user, data):
+    try:
+        manifest, spec, docs, image = package.unpack(data, settings.max_upload_mb * package.MB)
+    except package.PackageError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if manifest.subject != user.subject:
+        raise HTTPException(403, "分享包与当前学科不匹配，请切换学科后导入。")
+    return manifest, spec, docs, image
+
+
+def _discard(settings, manager, owner, agent_id, image_id):
+    # IDs are generated by this host, never read from the archive.
+    agent_id = str(uuid.UUID(agent_id))
+    manager.remove(owner, agent_id)
+    if image_id:
+        image_id = uuid.UUID(image_id).hex
+        if not delete_image(settings.conversation_db_path, settings.image_dir, image_id, owner):
+            # Interrupted after writing the JPEG but before its metadata commit.
+            with get_conn(settings.conversation_db_path) as conn:
+                if not conn.execute("SELECT 1 FROM image_attachments WHERE image_id=?", (image_id,)).fetchone():
+                    (settings.image_dir / (image_id + ".jpg")).unlink(missing_ok=True)
+
+
+def _import(settings, manager, user, digest, manifest, spec, docs, image):
+    db, owner = settings.conversation_db_path, user.username
+    agent_id = str(uuid.uuid4())
+    reserved = uuid.uuid4() if image else None
+    image_id = reserved.hex if reserved else None
+    key = (owner, user.subject, digest)
+    # Claim a fresh ID before writing resources. If the app was interrupted,
+    # retry cleans only the previous uncommitted attempt for this account/package.
+    with get_conn(db) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        previous = conn.execute("""SELECT agent_id FROM agent_imports
+            WHERE owner_username=? AND subject=? AND package_hash=?""", key).fetchone()
+        if previous:
+            return dict(agent_id=previous["agent_id"], existing=True)
+        pending = conn.execute("""SELECT agent_id, image_id FROM agent_import_staging
+            WHERE owner_username=? AND subject=? AND package_hash=?""", key).fetchone()
+        conn.execute("""INSERT OR REPLACE INTO agent_import_staging
+            (agent_id, image_id, owner_username, subject, package_hash) VALUES (?, ?, ?, ?, ?)""",
+            (agent_id, image_id, *key))
+    try:
+        if pending:
+            _discard(settings, manager, owner, pending["agent_id"], pending["image_id"])
+        if docs:
+            root = settings.agent_knowledge_dir_for(owner, agent_id)
+            for name, data in docs.items():
+                with (root / name).open("xb") as handle:
+                    handle.write(data)
+            # First load builds the index from the new documents, never from the ZIP.
+            engine = manager.get(owner, agent_id)
+            if engine.status()[0] != len(docs):
+                raise DocumentParseError("存在无法提取文字的资料。")
+        if image:
+            save_image(db, settings.image_dir, owner, "background.jpg", image, "agent", reserved_id=reserved)
+            spec.workspace.background_image_id = image_id
+        create_agent(db, owner, user.subject, spec.model_dump(), agent_id=agent_id,
+                     imported_version=manifest.source_version, package_hash=digest)
+    except Exception as exc:
+        _discard(settings, manager, owner, agent_id, image_id)
+        with get_conn(db) as conn:
+            conn.execute("DELETE FROM agent_import_staging WHERE agent_id=?", (agent_id,))
+        if isinstance(exc, ValueError):
+            raise HTTPException(422, "无法读取背景图或建立资料索引，请核对附件及本机解析支持。") from exc
+        log.exception("Agent import failed")
+        raise HTTPException(500, "导入失败，请检查存储空间和文件权限后重试。") from exc
+    return dict(agent_id=agent_id, existing=False)
+
+
+def router(settings, require_auth, get_agent_for_user, rag_manager):
+    routes = APIRouter(prefix="/api/agents")
+
+    @routes.get("/{agent_id}/share-preview")
+    def preview_export(agent_id: str, user=Depends(require_auth)):
+        agent = get_agent_for_user(agent_id, user)
+        version, spec, image_id = _published(settings, agent, user)
+        image = _read_background(settings, user, image_id)
+        return dict(**package.describe(spec, user.subject, version["version_number"]),
+                    version_id=version["version_id"], background_missing=bool(image_id and not image),
+                    background=dict(image_id=image_id, size=len(image), sha256=package.digest(image)) if image else None,
+                    documents=[_preview_file(p, settings.max_upload_mb * package.MB)
+                               for p in _files(settings, user, agent_id).values()])
+
+    @routes.post("/{agent_id}/export")
+    def export(agent_id: str, selection: ExportSelection, user=Depends(require_auth)):
+        agent = get_agent_for_user(agent_id, user)
+        try:
+            data = _export(settings, agent, user, selection)
+        except package.PackageError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(409, "无法读取资料，请重新选择。") from exc
+        return Response(data, media_type="application/zip", headers={
+            "Content-Disposition": 'attachment; filename="agent.zip"', "Cache-Control": "no-store"})
+
+    @routes.post("/import/preview")
+    def preview_import(file: UploadFile = File(...), user=Depends(require_auth)):
+        data = _read_upload(file)
+        manifest, spec, docs, image = _inspect(settings, user, data)
+        return dict(**package.describe(spec, user.subject, manifest.source_version),
+                    ticket=_ticket(settings, user, package.digest(data)),
+                    background=dict(size=len(image)) if image else None,
+                    documents=[dict(name=k, size=len(v)) for k, v in docs.items()])
+
+    @routes.post("/import/confirm")
+    def confirm_import(file: UploadFile = File(...), ticket: str = Form(...), user=Depends(require_auth)):
+        data = _read_upload(file)
+        digest = package.digest(data)
+        if not hmac.compare_digest(ticket.encode(), _ticket(settings, user, digest).encode()):
+            raise HTTPException(409, "分享包或当前账号已变化，请重新预览。")
+        with _import_lock:
+            return _import(settings, rag_manager(), user, digest, *_inspect(settings, user, data))
+
+    return routes
