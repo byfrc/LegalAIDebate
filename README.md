@@ -1,17 +1,19 @@
 # 法学 AI 辩体（LegalAIDebate）
 
-LegalAIDebate 是一款本地优先的法学学习应用。v1.3.3 支持在同一会话里研读法条、分析案例、练习答题和修改文稿，也可以创建带专属资料和工作台的助教。
+LegalAIDebate 是一款本地优先的法学学习应用。v1.4.0 支持在同一会话里研读法条、分析案例、练习答题和修改文稿，也可以创建带专属资料和工作台的助教。
 
-**v1.3.3 桌面版** 内置 Ollama 安装资源。下载模型后即可在本地推理，无需配置 API Key。登录后可在「模型与对话设置」中直接下载和切换模型，回复默认使用 Markdown。修改模型存储目录请使用应用菜单中的「选择本机模型…」。
+**v1.4.0 桌面版** 内置 Ollama 安装资源。下载模型后即可在本地推理，无需配置 API Key。登录后可在「模型与对话设置」中直接下载和切换模型，回复默认使用 Markdown。修改模型存储目录请使用应用菜单中的「选择本机模型…」。
+
+**[个人 API 使用说明](PERSONAL_API.md)** 右上角的「管理 API 密钥」可分别保存 DeepSeek、千问、智谱 GLM 的密钥。在「模型与对话设置」切换模型，重新登录会恢复上次保存的选择。启用 API 模型后，输入及手动附加的图片会发给所选服务商，可能产生费用。
 
 ## 安装与升级
 
-| 平台 | v1.3.3 下载 | 安装或升级 |
+| 平台 | v1.4.0 本地安装包 | 安装或升级 |
 | --- | --- | --- |
-| macOS · Apple Silicon | [下载 DMG](https://github.com/byfrc/LegalAIDebate/releases/download/v1.3.3/LegalAIDebate-v1.3.3-arm64.dmg) | 退出旧版，打开 DMG，将 App 拖入原来的「应用程序」目录并选择「替换」。原版若在用户的「应用程序」目录，仍使用该目录。 |
-| Windows 11 · x64 | [下载 EXE](https://github.com/byfrc/LegalAIDebate/releases/download/v1.3.3/LegalAIDebate-v1.3.3-windows-x64-setup.exe) | 完整安装包已集成工作台启动修复。新用户直接运行 EXE；升级用户先退出旧版，再用原 Windows 账号运行。 |
+| macOS · Apple Silicon | `dist/macos/LegalAIDebate-v1.4.0-arm64.dmg` | 退出旧版，打开 DMG，将 App 拖入原来的「应用程序」目录并选择「替换」。原版若在用户的「应用程序」目录，仍使用该目录。 |
+| Windows 11 · x64 | `dist/windows/LegalAIDebate-v1.4.0-windows-x64-setup.exe` | 完整安装包已集成工作台启动修复。新用户直接运行 EXE；升级用户先退出旧版，再用原 Windows 账号运行。 |
 
-可在 [v1.3.3 发布页](https://github.com/byfrc/LegalAIDebate/releases/tag/v1.3.3) 核对 SHA-256。Mac 版使用本地签名，未经 Apple 公证。两端都内置 Python、FastAPI 后端和官方 Ollama 0.40.17 安装资源。Mac 宿主声明支持 macOS 13 起，随包 Ollama 要求 macOS 14 起。Windows 使用 WebView2，缺少此组件时需要联网安装。
+可在 `dist/SHA256SUMS-v1.4.0.txt` 核对 SHA-256。Mac 版使用本地签名，未经 Apple 公证。两端都内置 Python、FastAPI 后端和官方 Ollama 0.40.17 安装资源。Mac 宿主声明支持 macOS 13 起，随包 Ollama 要求 macOS 14 起。Windows 使用 WebView2，缺少此组件时需要联网安装。
 
 ### 首次启动与选择模型
 
@@ -69,7 +71,7 @@ LegalAIDebate 是一款本地优先的法学学习应用。v1.3.3 支持在同�
 
 ## 版本兼容性
 
-v1.3.3 沿用 v1.2 的 SQLite v8，新增的在线资料缓存独立存放。曾使用早期 v1.3 测试版的用户请注意，v1.3.3 无法直接打开 SQLite v9。保留原数据及备份，切勿直接降低版本号。
+v1.4.0 沿用 v1.2 的 SQLite v8，新增的在线资料缓存独立存放。曾使用早期 v1.3 测试版的用户请注意，v1.4.0 无法直接打开 SQLite v9。保留原数据及备份，切勿直接降低版本号。
 
 ## 开发计划
 
@@ -79,7 +81,7 @@ v1.3.3 沿用 v1.2 的 SQLite v8，新增的在线资料缓存独立存放。曾
 
 ### 从辩论训练扩展到综合法学学习
 
-v1.3.3 新会话已默认进入“法学学习”。学生可以在同一个工作台查阅法条、理解法学理论、分析案例、梳理程序与证据、准备考试、修改论文和法律文书。比如上传一份脱敏案例后，可以先整理时间线，再对照讲义分析争点，最后写一份案例评析。需要练习攻防时可以直接在对话中提出要求。
+v1.4.0 新会话已默认进入“法学学习”。学生可以在同一个工作台查阅法条、理解法学理论、分析案例、梳理程序与证据、准备考试、修改论文和法律文书。比如上传一份脱敏案例后，可以先整理时间线，再对照讲义分析争点，最后写一份案例评析。需要练习攻防时可以直接在对话中提出要求。
 
 旧辩论会话保留原模式，仍可在历史中打开。详见[综合法学学习修改计划](docs/handoff/LEGAL_STUDY_WORKSPACE_PLAN_2026-12-17.md)和[开发交接](HANDOFF.md#综合法学学习)。
 
@@ -90,6 +92,8 @@ v1.3.3 新会话已默认进入“法学学习”。学生可以在同一个工�
 | macOS 桌面版 | `~/Library/Application Support/LegalAIDebate/` |
 | Windows 桌面版 | `%LOCALAPPDATA%\LegalAIDebate\`，程序安装在 `%LOCALAPPDATA%\Programs\LegalAIDebate\` |
 | 源码版 | `app/backend/data/`，实际以环境配置为准 |
+
+个人 API 密钥存入 macOS 钥匙串或 Windows 凭据管理器，业务目录备份不含密钥。
 
 SQLite 保存账号、会话、消息、反馈、Agent 版本和图片元数据。图片原件、公共及专属资料另存为文件，模型权重位于 Ollama 使用的目录。桌面协议首次迁移旧库时会生成 `backups/before-desktop-window-*`；这项备份由迁移条件触发。常规备份可使用以下命令，从仓库根目录执行并替换目标路径。
 

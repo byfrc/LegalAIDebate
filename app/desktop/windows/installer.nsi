@@ -2,9 +2,9 @@ Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "x64.nsh"
-Name "法学 AI 辩体 v1.3.3"
+Name "法学 AI 辩体 v1.4.0"
 !ifndef OUTPUT_FILE
-!define OUTPUT_FILE "../windows/LegalAIDebate-v1.3.3-windows-x64-setup.exe"
+!define OUTPUT_FILE "../windows/LegalAIDebate-v1.4.0-windows-x64-setup.exe"
 !endif
 OutFile "${OUTPUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\LegalAIDebate"
@@ -13,11 +13,11 @@ SetCompressor lzma
 SetCompressorDictSize 32
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "1.3.3.0"
+VIProductVersion "1.4.0.0"
 VIAddVersionKey "ProductName" "LegalAIDebate"
-VIAddVersionKey "ProductVersion" "1.3.3"
-VIAddVersionKey "FileVersion" "1.3.3.0"
-VIAddVersionKey "FileDescription" "LegalAIDebate Windows x64 测试安装程序"
+VIAddVersionKey "ProductVersion" "1.4.0"
+VIAddVersionKey "FileVersion" "1.4.0.0"
+VIAddVersionKey "FileDescription" "LegalAIDebate Windows x64 安装程序"
 VIAddVersionKey "LegalCopyright" "LegalAIDebate"
 !define MUI_ABORTWARNING
 !insertmacro MUI_PAGE_WELCOME
@@ -29,7 +29,7 @@ VIAddVersionKey "LegalCopyright" "LegalAIDebate"
 !insertmacro MUI_LANGUAGE "SimpChinese"
 Function .onInit
   ${IfNot} ${IsNativeAMD64}
-    MessageBox MB_ICONSTOP "此测试版本需要 64 位 Intel 或 AMD 处理器的 Windows。"
+    MessageBox MB_ICONSTOP "此版本需要 64 位 Intel 或 AMD 处理器的 Windows。"
     Abort
   ${EndIf}
   SetRegView 64
@@ -53,7 +53,7 @@ Section "安装"
   CreateShortcut "$SMPROGRAMS\法学 AI 辩体.lnk" "$INSTDIR\LegalAIDebate.exe"
   CreateShortcut "$DESKTOP\法学 AI 辩体.lnk" "$INSTDIR\LegalAIDebate.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "DisplayName" "法学 AI 辩体"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "DisplayVersion" "1.3.3"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "DisplayVersion" "1.4.0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "DisplayIcon" "$INSTDIR\LegalAIDebate.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "UninstallString" '"$INSTDIR\Uninstall.exe"'

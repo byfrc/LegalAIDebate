@@ -11,6 +11,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from . import personal_api
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import httpx
 
@@ -129,7 +130,7 @@ login_rate_limiter = LoginRateLimiter(
 rag_manager = SubjectRAGManager(settings)
 agent_rag_manager = AgentRAGManager(settings)
 
-app = FastAPI(title=settings.app_name, version="1.3.3")
+app = FastAPI(title=settings.app_name, version="1.4.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -196,6 +197,9 @@ def require_auth(
         )
 
     return session
+
+
+app.include_router(personal_api.router(settings, require_auth))
 
 
 @app.post("/api/images")
@@ -477,7 +481,7 @@ async def generate_agent_preview(payload: AgentBuildRequest,
     images = request_images(payload.image_ids, user)
     try:
         async with asyncio.timeout(150):
-            preview = await build_agent_preview(local_models.for_user(user.username), payload.prompt or "请根据参考图片制作 Agent。", images=images)
+            preview = await build_agent_preview(personal_api.resolve(local_models, user, payload.cloud, images), payload.prompt or "请根据参考图片制作 Agent。", images=images)
             return attach_background_image(preview, payload.prompt, payload.image_ids)
     except (TimeoutError, httpx.TimeoutException) as exc:
         raise HTTPException(status_code=504, detail="生成超时，请稍后重试，或缩短需求描述。") from exc
@@ -486,6 +490,8 @@ async def generate_agent_preview(payload: AgentBuildRequest,
     except AgentBuildInvalidOutput as exc:
         raise HTTPException(status_code=502, detail=f"模型返回的配置未通过校验：{exc}。请重试。") from exc
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
+        if payload.cloud:
+            raise personal_api.cloud_error(exc) from None
         raise HTTPException(status_code=503, detail="图片模型不可用或不支持视觉输入，请检查模型服务。" if images else "暂时无法使用模型服务，请稍后重试。") from exc
 
 
@@ -503,7 +509,7 @@ async def refine_agent_preview(agent_id: str, payload: AgentRefineRequest,
         raise HTTPException(status_code=409, detail="Agent 已更新，请重新打开编辑后再生成修改方案。")
     try:
         async with asyncio.timeout(150):
-            preview = await build_agent_preview(local_models.for_user(user.username), payload.prompt or "请按参考图片修改。", version["spec"], images=images)
+            preview = await build_agent_preview(personal_api.resolve(local_models, user, payload.cloud, images), payload.prompt or "请按参考图片修改。", version["spec"], images=images)
     except (TimeoutError, httpx.TimeoutException) as exc:
         raise HTTPException(status_code=504, detail="生成超时，请稍后重试，或缩短修改要求。") from exc
     except AgentBuildTruncated as exc:
@@ -511,6 +517,8 @@ async def refine_agent_preview(agent_id: str, payload: AgentRefineRequest,
     except AgentBuildInvalidOutput as exc:
         raise HTTPException(status_code=502, detail=f"模型返回的配置未通过校验：{exc}。请重试。") from exc
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
+        if payload.cloud:
+            raise personal_api.cloud_error(exc) from None
         raise HTTPException(status_code=503, detail="图片模型不可用或不支持视觉输入，请检查模型服务。" if images else "暂时无法使用模型服务，请稍后重试。") from exc
     current = get_agent_for_user(agent_id, user)
     if current["revision"] != payload.expected_revision:
@@ -552,7 +560,7 @@ async def patch_agent_preview(agent_id: str, payload: AgentPatchRequest,
     try:
         async with asyncio.timeout(150):
             preview = await build_agent_patch_preview(
-                local_models.for_user(user.username), payload.prompt, version["spec"],
+                personal_api.resolve(local_models, user, payload.cloud, images), payload.prompt, version["spec"],
                 base_version_id=version["version_id"],
                 base_version_number=version["version_number"],
                 agent_revision=agent["revision"],
@@ -563,6 +571,8 @@ async def patch_agent_preview(agent_id: str, payload: AgentPatchRequest,
     except AgentPatchInvalidOutput as exc:
         raise HTTPException(status_code=502, detail=f"工作台 Patch 未能生成或应用：{exc}") from exc
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
+        if payload.cloud:
+            raise personal_api.cloud_error(exc) from None
         raise HTTPException(status_code=503, detail="图片模型不可用或不支持视觉输入，请检查模型服务。" if images else "暂时无法使用模型服务，请稍后重试。") from exc
     current = get_agent_for_user(agent_id, user)
     if current["revision"] != payload.expected_revision:
@@ -977,7 +987,8 @@ async def run_workspace_action(conversation_id: str, payload: WorkspaceActionReq
         use_rag = data.get("use_rag", True)
         if not isinstance(use_rag, bool):
             raise HTTPException(status_code=422, detail="use_rag 必须是布尔值。")
-        if use_rag:
+        model_settings = personal_api.resolve(local_models, user, payload.cloud, images)
+        if use_rag and (not payload.cloud or payload.cloud.evidence):
             evidence = agent_rag_manager.get(user.username, agent_id).retrieve(query, 3, knowledge_scope="agent")
             if conversation.get("use_public_knowledge"):
                 evidence += rag_manager.get(user.subject).retrieve(query, 3, knowledge_scope="public")
@@ -991,11 +1002,13 @@ async def run_workspace_action(conversation_id: str, payload: WorkspaceActionReq
                                   timezone_name=settings.app_timezone)
         try:
             async with asyncio.timeout(150):
-                answer, model_used = await generate(settings=local_models.for_user(user.username), messages=messages,
+                answer, model_used = await generate(settings=model_settings, messages=messages,
                                                     temperature=0.35, max_tokens=1600)
         except (TimeoutError, httpx.TimeoutException) as exc:
             raise HTTPException(status_code=504, detail="工作台生成超时，页面输入已保留，请稍后重试。") from exc
         except Exception as exc:
+            if payload.cloud:
+                raise personal_api.cloud_error(exc) from None
             raise HTTPException(status_code=502, detail="图片模型不可用或不支持视觉输入；页面输入已保留。" if images else "模型服务暂时不可用。") from exc
         if images and not answer.strip():
             raise HTTPException(status_code=502, detail="视觉模型未返回内容；页面输入和图片已保留，可重试。")
@@ -1297,7 +1310,9 @@ def model_list(user: AuthSession = Depends(require_auth)):
 
 @app.put("/api/models/current")
 def select_model(payload: LocalModelRequest, user: AuthSession = Depends(require_auth)):
-    return local_models.select(user.username, payload.tag)
+    result = local_models.select(user.username, payload.tag)
+    personal_api.clear_profile(settings, user.username)
+    return result
 
 
 @app.post("/api/models/download", status_code=202)
@@ -1498,7 +1513,7 @@ async def chat(
 
 
 async def _answer_chat(payload: ChatRequest, user: AuthSession, on_delta=None) -> ChatResponse:
-    model_settings = local_models.for_user(user.username)
+    model_settings = personal_api.resolve(local_models, user, payload.cloud, payload.messages[-1].image_ids)
     incoming_history = [item.model_dump() for item in payload.messages]
 
     current_question = next(
@@ -1564,7 +1579,7 @@ async def _answer_chat(payload: ChatRequest, user: AuthSession, on_delta=None) -
 
         # Limit image context to the latest stored turn; older pictures remain
         # available in history but are not repeatedly sent to the model.
-        recent_ids = {item["message_id"] for item in stored_messages[-2:]} if not image_ids else set()
+        recent_ids = {item["message_id"] for item in stored_messages[-2:]} if not image_ids and not payload.cloud else set()
         history = [
             {
                 "role": item["role"],
@@ -1594,6 +1609,8 @@ async def _answer_chat(payload: ChatRequest, user: AuthSession, on_delta=None) -
         history = [{**item, **({"_images": request_images(item.get("image_ids", []), user)}
                                   if item.get("image_ids") else {})} for item in incoming_history]
 
+    if payload.cloud and not payload.cloud.history:
+        history = history[-1:]
     mode = payload.agent_mode or (conversation["agent_mode"] if conversation else "study")
     if agent_id:
         mode = "custom"
@@ -1603,7 +1620,7 @@ async def _answer_chat(payload: ChatRequest, user: AuthSession, on_delta=None) -
     rag = rag_manager.get(subject)
     evidence_rows = []
     library_notice = ""
-    if payload.use_rag and payload.top_k > 0:
+    if payload.use_rag and payload.top_k > 0 and (not payload.cloud or payload.cloud.evidence):
         if agent_id:
             private_rag = agent_rag_manager.get(user.username, agent_id)
             private_evidence = private_rag.retrieve(
@@ -1672,6 +1689,8 @@ async def _answer_chat(payload: ChatRequest, user: AuthSession, on_delta=None) -
     except (TimeoutError, httpx.TimeoutException) as exc:
         raise HTTPException(status_code=504, detail="模型响应超时，提问未保存，请稍后重试。") from exc
     except Exception as exc:
+        if payload.cloud:
+            raise personal_api.cloud_error(exc) from None
         detail = "图片模型调用失败；请确认所选模型及服务支持视觉输入。输入未保存，可重试。" if images else "模型服务调用失败，请稍后重试。"
         raise HTTPException(status_code=502, detail=detail) from exc
 

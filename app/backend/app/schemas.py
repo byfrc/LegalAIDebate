@@ -20,7 +20,18 @@ class LocalModelRequest(BaseModel):
     tag: str = Field(min_length=1, max_length=512)
 
 
+class CloudChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider: Literal["deepseek", "qwen", "glm"]
+    handle: str = Field(min_length=32, max_length=80)
+    confirmed: Literal[True]
+    images: bool = False
+    history: bool = False
+    evidence: bool = False
+
+
 class ChatRequest(BaseModel):
+    cloud: CloudChoice | None = None
     messages: list[ChatMessage] = Field(min_length=1, max_length=24)
     conversation_id: str | None = Field(default=None, min_length=1, max_length=100)
     agent_mode: AgentMode | None = None
@@ -198,6 +209,7 @@ class ConversationDetail(ConversationSummary):
 
 
 class WorkspaceActionRequest(BaseModel):
+    cloud: CloudChoice | None = None
     model_config = ConfigDict(extra="forbid")
     action_id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
     payload: dict[str, Any] = Field(default_factory=dict)
@@ -216,6 +228,7 @@ class WorkspaceActionResponse(BaseModel):
 
 
 class AgentBuildRequest(BaseModel):
+    cloud: CloudChoice | None = None
     model_config = ConfigDict(extra="forbid")
     prompt: str = Field(max_length=4000)
     image_ids: list[str] = Field(default_factory=list, max_length=4)

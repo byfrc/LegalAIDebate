@@ -10,4 +10,7 @@ joblib==1.4.2
 python-dotenv==1.0.1
 PyMuPDF>=1.24,<2
 python-pptx>=1.0,<2
+lxml>=5,<7
 Pillow>=11,<14
+
+keyring>=25.6,<26; sys_platform == "darwin" or sys_platform == "win32"

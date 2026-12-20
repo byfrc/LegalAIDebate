@@ -862,3 +862,50 @@ dialog.work-dialog::backdrop {
   .model-meta { display: block; margin-left: 0; }
   .model-action, .model-current { padding: 4px 7px; min-width: 66px; min-height: 34px; }
 }
+
+#personalPanel { border: 1px solid var(--line); margin: 10px 0 18px; padding: 0 14px 12px; }
+#personalPanel:not([open]) { padding-bottom: 0; }
+#personalPanel summary { margin: 0 -14px; font-weight: 650; cursor: pointer; font-size: 14px; color: var(--blue); }
+#personalControls { border: 0; margin: 0; padding: 0; min-width: 0; }
+#personalControls select { width: 100%; margin: 8px 0 0; padding: 9px; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; background: white; color: #203047; }
+#personalPanel p { font-size: 13px; line-height: 1.6; margin: 8px 0; }
+#personalPanel label { font-size: 13px; line-height: 2.2; }
+.cloud-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.cloud-buttons button { font-size: 13px; padding: 7px 10px; border-radius: 8px; color: var(--blue); background: #eef4ff; border: 0; }
+.cloud-buttons button.primary { background: var(--blue); color: white; }
+#openKeyPage { border: 0; background: none; color: var(--blue); font: inherit; padding: 0 4px; }
+#personalNotice { font-size: 13px; margin-top: 6px; color: #315181; }
+#personalControls input[type=text] { box-sizing: border-box; width: 100%; min-width: 0; padding: 9px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; color: #203047; }
+#personalControls [hidden] { display: none; }
+.personal-pair { display: flex; gap: 8px; align-items: stretch; }
+.personal-pair > :is(input,select) { min-width: 0; flex: 1; }
+#personal-models { flex: none; margin-top: 8px; padding: 0 10px; border: 0; border-radius: 8px; color: var(--blue); background: #eef4ff; font-size: 13px; }
+.model-caption { display: block; font-weight: 600; }
+#personalControls .model-entry select { flex: 0 0 98px; margin: 0; background: #eef4ff; color: var(--blue); border-color: transparent; font-size: 13px; }
+#personalPanel summary { width: auto; background: white; }
+#personalPanel #modelHint { color: #586983; font-size: 12px; margin-bottom: 0; }
+#personalNotice, #statusText { overflow-wrap: anywhere; }
+#personalControls:disabled button { opacity: .5; cursor: default; }
+#glmPricing { border-radius: 8px; background: #eff6ff; color: #254575; padding: 8px 10px; font-size: 13px; line-height: 1.6; }
+#glmPricing.paid { background: #fff5df; color: #804308; }
+#glmFlash { display: block; margin-top: 5px; color: var(--blue); font: inherit; border: none; background: transparent; padding: 0; cursor: pointer; text-decoration: underline; }
+#cloudScope { border-top: 1px solid var(--line); margin-top: 5px; }
+#cloudScope p { color: #586983; margin-bottom: 4px; }
+#cloudScope label { display: block; line-height: 1.9; }
+
+#manageKeys { color: var(--blue); background: #f0f4ff; padding: 7px 10px; gap: 5px; font-weight: 600; }
+#manageKeys:hover { background: var(--tint); }
+#manageKeys .ic { width: 15px; height: 15px; }
+#manageKeys:not([hidden]) + #settingsBtn { margin-left: 0; }
+#modelSwitchRow { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; font-weight: 600; }
+#modelSwitchRow span { flex: none; }
+#modelSwitch {
+  flex: 1; min-width: 0; text-overflow: ellipsis; padding: 9px;
+  border: 1px solid #c8d4e9; border-radius: 8px; background: white;
+  font: inherit; font-weight: 500; color: var(--ink);
+}
+@media (max-width: 480px) {
+  #manageKeys { padding: 7px; }
+  #manageKeys .ic { display: none; }
+  #settingsBtn { gap: 5px; padding-inline: 4px; }
+}

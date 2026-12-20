@@ -14,10 +14,10 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("LegalAIDebate")]
-[assembly: AssemblyDescription("法学 AI 辩体 · Windows x64 测试版")]
+[assembly: AssemblyDescription("法学 AI 辩体 · Windows x64 v1.4.0")]
 [assembly: AssemblyProduct("LegalAIDebate")]
-[assembly: AssemblyVersion("1.3.3.0")]
-[assembly: AssemblyFileVersion("1.3.3.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 
 sealed class DebateWindow : Form {
     static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
@@ -185,7 +185,7 @@ sealed class DebateWindow : Form {
             if(field!=null){field.SetBounds(14,88,462,28);dialog.Controls.Add(field);}
             var ok=new Button {Text=accept,DialogResult=DialogResult.OK};
             ok.SetBounds(268,139,98,28); dialog.Controls.Add(ok);dialog.AcceptButton=ok;
-            var later=new Button {Text="稍后设置",DialogResult=DialogResult.Cancel};
+            var later=new Button {Text="跳过 / API",DialogResult=DialogResult.Cancel};
             later.SetBounds(378,139,98,28);dialog.Controls.Add(later);dialog.CancelButton=later;
             if(browse) {
                 var folder=new Button {Text="选择文件夹…"};folder.SetBounds(14,139,134,28);dialog.Controls.Add(folder);

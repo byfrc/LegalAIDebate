@@ -1,0 +1,62 @@
+#keyPage {
+  display: block; height: 100vh; height: 100dvh; overflow: auto;
+  background: #f6f8fc; color: var(--ink); padding: 0 20px;
+}
+.key-container { width: min(100%, 760px); margin: 0 auto; padding: clamp(24px, 6vh, 64px) 0 56px; }
+#keyPage button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  font-size: 14px; font-weight: 550; padding: 8px 14px; background: #fff;
+  border: 1px solid var(--line); border-radius: 9px; white-space: nowrap;
+}
+#keyPage button:hover { background: #f2f6ff; color: var(--blue); }
+#keyPage button:disabled { opacity: .55; }
+#keyPage #keyBack { border: 0; background: none; color: var(--muted); padding: 4px 0; margin-bottom: 26px; }
+#keyBack .ic { transform: rotate(180deg); width: 15px; }
+#keyPage #keyBack:hover { color: var(--blue); }
+#keyTitle { font-size: clamp(24px, 4vw, 30px); line-height: 1.35; outline: none; }
+.key-intro { margin-top: 9px; font-size: 14px; line-height: 1.8; color: var(--muted); }
+#keyMessage:not(:empty) { margin-top: 16px; font-size: 14px; color: #12705c; }
+#keyRetry { margin-top: 12px; }
+#keyProviders { display: grid; gap: 15px; margin-top: 26px; }
+.key-card { background: white; border-radius: 16px; border: 1px solid var(--line); padding: 22px 24px; box-shadow: 0 3px 10px #213c6704; min-width: 0; }
+.key-header, .key-record, .key-actions { display: flex; align-items: center; gap: 10px; }
+.key-header { gap: 14px; }
+.key-info { flex: 1; }
+.key-info h2 { font-size: 17px; line-height: 1.55; }
+.key-symbol { display: grid; place-items: center; width: 44px; height: 44px; color: #285fdb; background: #edf3ff; border-radius: 12px; font: 700 21px system-ui; }
+.key-card[data-provider="qwen"] .key-symbol { color: #7750cf; background: #f2eeff; }
+.key-card[data-provider="glm"] .key-symbol { color: #057d86; background: #e5f6f6; }
+.key-state { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; margin-top: 2px; }
+.key-state::before { content: ""; background: #b3bfd0; width: 7px; height: 7px; border-radius: 50%; }
+.key-state.saved { color: #14715b; }
+.key-state.saved::before { background: #1daa80; }
+.key-record { padding-top: 14px; margin-top: 16px; border-top: 1px solid #edf0f5; }
+.key-header .key-record { border: 0; margin: 0; padding: 0; }
+.key-record span { flex: 1; overflow-wrap: anywhere; font-size: 14px; }
+#keyPage .key-add { background: #eff4ff; color: var(--blue); border-color: transparent; }
+#keyPage .key-add:hover { background: var(--tint); }
+#keyPage .key-remove { color: #bb3348; border: 0; padding-inline: 8px; }
+#keyPage .key-remove:hover { background: #fff2f4; }
+.key-editor { scroll-margin-bottom: 20px; margin-top: 18px; padding-top: 17px; border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.key-editor label { display: grid; gap: 6px; color: #465774; font-weight: 600; font-size: 13px; }
+.key-editor select, .key-editor input { min-width: 0; width: 100%; background: white; color: var(--ink); border: 1px solid #cfd9e8; border-radius: 9px; padding: 10px 12px; line-height: 1.45; font-family: inherit; font-size: 14px; font-weight: 400; }
+.key-editor .key-secret, .key-actions, .key-error { grid-column: 1/-1; }
+.key-actions { justify-content: flex-end; flex-wrap: wrap; }
+.key-actions [name=cancel] { margin-right: auto; }
+#keyPage .key-primary { order: 1; color: white; border-color: transparent; background: var(--blue); }
+#keyPage .key-primary:hover { background: #244cc2; }
+.key-error:empty { display: none; }
+#keyPage .key-error, #keyMessage.error { color: #ad2d42; font-size: 14px; }
+@media(max-width: 540px) {
+  #keyPage { padding: 0 14px; }
+  #keyPage #keyBack { margin-bottom: 18px; }
+  .key-card { padding: 16px 14px; border-radius: 13px; }
+  .key-header { gap: 9px; }
+  .key-symbol { width: 34px; height: 36px; font-size: 17px; }
+  .key-info h2 { font-size: 15px; }
+  .key-state { font-size: 12px; }
+  .key-editor { grid-template-columns: minmax(0,1fr); }
+  #keyPage button { font-size: 13px; padding: 8px 10px; }
+  .key-record { gap: 6px; }
+  .key-record span { font-size: 13px; }
+}

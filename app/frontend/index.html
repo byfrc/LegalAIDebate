@@ -2,12 +2,13 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <title>法学学习助手 v1.3.3 · 学习工作台</title>
+  <title>法学学习助手 v1.4.0 · 学习工作台</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="./gemma4-logo.png">
   <meta name="theme-color" content="#f7f8fb" />
-  <link rel="stylesheet" href="./styles.css?v=1.3.3" />
-  <link rel="stylesheet" href="./workspace/layout.css?v=1.3.3">
+  <link rel="stylesheet" href="./styles.css?v=1.4.0" />
+  <link rel="stylesheet" href="./workspace/layout.css?v=settings-2">
+  <link rel="stylesheet" href="./workspace/keys.css?v=settings-2">
   <link rel="stylesheet" href="./vendor/katex/katex.min.css"/>
 </head>
 <body>
@@ -55,6 +56,25 @@
   </section>
 
 
+  <main id="keyPage" hidden aria-labelledby="keyTitle">
+    <div class="key-container">
+      <button type="button" id="keyBack"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-chevron-right"></use></svg>返回工作台</button>
+      <h1 id="keyTitle" tabindex="-1">API 密钥管理</h1>
+      <p class="key-intro">密钥保存在本机系统凭据库中，按登录账号分别管理。已保存的密钥不会显示在页面上。</p>
+      <div id="keyMessage" role="status"></div>
+      <button id="keyRetry" type="button" hidden>重新加载</button>
+      <div id="keyProviders"></div>
+    </div>
+  </main>
+  <template id="keyEditor">
+    <form class="key-editor" autocomplete="off">
+      <label>地域<select name="region"></select></label>
+      <label>业务空间 ID<input name="workspace" placeholder="可选，留空使用共享域名" maxlength="63" spellcheck="false" autocapitalize="off"></label>
+      <label class="key-secret">API Key<input type="password" name="secret" required placeholder="粘贴新的 API Key" autocomplete="off" maxlength="512" autocapitalize="off" spellcheck="false"></label>
+      <div class="key-error" role="alert"></div>
+      <div class="key-actions"><button type="button" name="cancel">取消</button><button type="submit" class="key-primary">保存密钥</button><button type="submit" name="once">仅本次使用</button></div>
+    </form>
+  </template>
   <div class="shell is-hidden" id="appShell">
     <button class="scrim" id="sidebarScrim" aria-label="收起侧栏" hidden></button>
     <aside class="side" id="sidebar" aria-label="工作空间导航">
@@ -77,7 +97,11 @@
       <header class="workbar">
         <button type="button" id="expand" class="icon-btn expand" aria-label="展开侧栏" title="展开侧栏"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-panel-left"></use></svg></button>
         <div class="crumb"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-layout-grid"></use></svg><span data-i18n="workspace_label">法学学习工作台</span><b>/</b><strong id="currentTitle">新会话</strong></div>
-        <button id="settingsBtn" class="model-status" type="button" title="模型与对话设置"><span class="service-indicator" id="statusDot"></span><span data-i18n="local_workspace">本地工作区</span></button>
+        <button id="manageKeys" class="model-status" type="button" hidden>
+          <svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><circle cx="8" cy="15" r="5"/><path d="M11.5 11.5 20 3m-4 4 3 3m-1-5 3 3"/></svg>
+          <span data-i18n="manage_keys">管理 API 密钥</span>
+        </button>
+        <button id="settingsBtn" class="model-status" type="button" aria-haspopup="dialog" title="模型与对话设置"><span class="service-indicator" id="statusDot"></span><span data-i18n="settings">模型与对话设置</span></button>
       </header>
       <section class="stage" id="stage" aria-label="法学对话">
         <section id="agentWorkspacePanel" class="agent-workspace-panel is-hidden" aria-label="自制 Agent 工作台">
@@ -134,6 +158,43 @@
   <dialog class="work-dialog" id="chatSettings" aria-labelledby="settingsHeading">
     <div class="wd-head"><h2 id="settingsHeading" data-i18n="settings">模型与对话设置</h2><form method="dialog"><button class="icon-btn" aria-label="关闭"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-x"></use></svg></button></form></div>
     <p id="statusText" role="status">连接中…</p>
+    <label id="modelSwitchRow" hidden>
+      <span data-i18n="switch_model">切换模型</span>
+      <select id="modelSwitch"></select>
+    </label>
+    <details id="personalPanel" hidden>
+      <summary>API 模型</summary>
+      <p id="personalEmpty" hidden>尚未配置 API 服务。<button id="openKeyPage" type="button">前往密钥管理</button></p>
+      <fieldset id="personalControls" hidden>
+        <div class="personal-pair">
+          <select id="personalProvider" aria-label="已配置的 API 服务"></select>
+          <button type="button" id="personal-models">获取模型列表</button>
+        </div>
+        <label for="personalModel" class="model-caption">模型 ID</label>
+        <div class="personal-pair model-entry">
+          <input type="text" id="personalModel" list="modelSuggestions" placeholder="输入模型 ID" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="255">
+          <datalist id="modelSuggestions"></datalist>
+          <select id="personalChoices" aria-label="服务商模型目录" hidden></select>
+        </div>
+        <p id="modelHint">可从目录选择，或直接填写模型 ID。</p>
+        <div id="glmPricing" hidden>
+          <span id="glmPriceText"></span>
+          <button id="glmFlash" type="button"></button>
+        </div>
+        <label><input type="checkbox" id="personalStream" checked> 流式输出</label>
+        <div id="cloudScope">
+          <p>启用后直接发送本轮输入、所附图片和系统提示。使用助教时还会发送相关指令、配置或工作台输入。</p>
+          <label><input type="checkbox" id="cloudHistory" autocomplete="off"> 附上当前会话的历史文字</label>
+          <label><input type="checkbox" id="cloudEvidence" autocomplete="off"> 附上检索片段（可能包含私人资料）</label>
+        </div>
+        <div class="cloud-buttons">
+          <button id="personal-activate" class="primary">直接启用</button>
+          <button id="personal-connect">测试并启用</button>
+          <button id="personalLocal" hidden>切回本机</button>
+        </div>
+      </fieldset>
+      <div id="personalNotice" role="status"></div>
+    </details>
     <section id="localModels" aria-labelledby="modelListTitle" hidden>
       <div class="model-list-head">
         <h3 id="modelListTitle" data-i18n="local_models">本机模型</h3>
@@ -169,7 +230,7 @@
   <dialog id="knowledgeDialog">
     <div class="dialog-head">
       <div>
-        <span class="eyebrow">LEGAL KNOWLEDGE BASE · v1.3.3</span>
+        <span class="eyebrow">LEGAL KNOWLEDGE BASE · v1.4.0</span>
         <h2 data-i18n="knowledge_title">知识库管理</h2>
       </div>
       <div class="dialog-head-actions">
@@ -299,6 +360,8 @@
   <script src="./vendor/katex/katex.min.js"></script>
 
   <script src="./vendor/katex/contrib/auto-render.min.js"></script>
-  <script src="./app.js?v=1.3.3"></script>
+  <script src="./personal.js?v=settings-2"></script>
+  <script src="./keys.js?v=settings-2"></script>
+  <script src="./app.js?v=settings-2"></script>
 </body>
 </html>

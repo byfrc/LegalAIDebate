@@ -109,7 +109,7 @@ const LANGUAGE_TEXT = {
   zh: {
     brand_name: "法学学习助手", assistant: "法学学习助手", workspace_label: "法学学习工作台",
     new_chat: "新建对话", recent_chat: "最近会话", my_agents: "我的助教", library: "知识库",
-    personal_workspace: "个人工作区", local_workspace: "本地工作区", enter_send: "Enter 发送",
+    personal_workspace: "个人工作区", manage_keys: "管理 API 密钥", switch_model: "切换模型", enter_send: "Enter 发送",
     study_heading: "今天想研究什么法律问题？", tab_study: "法学学习",
     tab_qa: "辩题研究", tab_plan: "备赛方案", tab_quiz: "辩论质询", tab_coach: "模拟对手",
     exit_agent: "退出当前助教", more_tasks: "更多任务", task_hint: "选择任务后，示例会添加到输入框。编辑后再发送。",
@@ -132,7 +132,7 @@ const LANGUAGE_TEXT = {
   en: {
     brand_name: "Law Tutor", assistant: "Law Tutor", workspace_label: "Legal Studies",
     new_chat: "New Chat", recent_chat: "Recent Chats", my_agents: "My Tutors", library: "Library",
-    personal_workspace: "Personal workspace", local_workspace: "Local workspace", enter_send: "Enter to send",
+    personal_workspace: "Personal workspace", manage_keys: "Manage API keys", switch_model: "Switch model", enter_send: "Enter to send",
     study_heading: "What would you like to explore?", tab_study: "Legal Studies",
     tab_qa: "Motion Research", tab_plan: "Debate Preparation", tab_quiz: "Cross-examination", tab_coach: "Debate Opponent",
     exit_agent: "Leave tutor", more_tasks: "More tasks", task_hint: "Select a task to add a prompt to your draft. Edit it before sending.",
@@ -391,6 +391,8 @@ async function refreshAuthProfile() {
 }
 
 function clearAuth(message = "") {
+  keyPage.signOut();
+  personal.reset();
   agentBuilder.controller?.abort();
   resetAgentBuilder();
   agentEditor.loadRequest += 1;
@@ -472,7 +474,6 @@ async function submitLogin(event) {
     }
 
     setAuth(data);
-    showWorkspace();
     await boot();
   } catch (error) {
     showLogin(error.message);
@@ -556,12 +557,13 @@ function changeLanguage(lang) {
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
   $("#libraryQuery").placeholder = lang === "zh" ? "民法典第577条、指导案例1号或公报案名" : "Chinese statute, article or case title";
   $("#libraryQuery").setAttribute("aria-label", $("#libraryQuery").placeholder);
-  document.title = copy.brand_name + " v1.3.3 · " + copy.workspace_label;
+  document.title = copy.brand_name + " v1.4.0 · " + copy.workspace_label;
   $("#zhBtn").classList.toggle("active", lang === "zh");
   $("#enBtn").classList.toggle("active", lang === "en");
   document.querySelectorAll("[data-i18n]").forEach((element) => {
     element.textContent = copy[element.dataset.i18n];
   });
+  if (personal.name) displayModel();
   $("#stage").setAttribute("aria-label", copy.stage);
   $("#userInput").setAttribute("aria-label", copy.question);
   document.querySelectorAll(".wd-head .icon-btn, #closeKnowledgeBtn, #closeAgentsBtn").forEach(button => {
@@ -794,11 +796,13 @@ window.addEventListener("message", async (event) => {
     reply(false, null, "已取消删除。");
     return;
   }
+  const cloud = action.kind === "generate_text"
+    ? personal.requestOptions(actionImages, { evidence: event.data.payload?.use_rag !== false }) : null;
   updateStatus(`${action.label}进行中…`, "loading");
   try {
     const response = await apiFetch(`/conversations/${chat.id}/workspace/actions`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action_id: action.id, payload: event.data.payload || {},
+      body: JSON.stringify({ cloud, action_id: action.id, payload: event.data.payload || {},
         image_ids: actionImages.map((item) => item.id) }),
     });
     const data = await response.json();
@@ -1860,6 +1864,7 @@ async function generateAgentPreview(event) {
     $("#agentBuildStatus").textContent = "请等待图片上传完成，或移除失败图片。";
     return;
   }
+  const cloud = personal.requestOptions(images);
   const request = ++agentBuilder.request;
   const controller = new AbortController();
   agentBuilder.controller = controller;
@@ -1879,8 +1884,8 @@ async function generateAgentPreview(event) {
       : "/agents/build-preview", {
       method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
       body: JSON.stringify(agentId ? {
-        prompt, image_ids: images.map((item) => item.id), base_version_id: baseVersionId, expected_revision: Number($("#agentRevision").value),
-      } : { prompt, image_ids: images.map((item) => item.id) }),
+        cloud, prompt, image_ids: images.map((item) => item.id), base_version_id: baseVersionId, expected_revision: Number($("#agentRevision").value),
+      } : { cloud, prompt, image_ids: images.map((item) => item.id) }),
     });
     const data = await response.json();
     if (request !== agentBuilder.request) return;
@@ -2107,30 +2112,7 @@ async function manageAgentKnowledge(agent) {
 
 async function startAgent(agent) {
   try {
-    const response = await apiFetch("/conversations", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: "新对话",
-        subject: state.subject,
-        agent_mode: "custom",
-        agent_id: agent.agent_id,
-      }),
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || "无法创建 Agent 会话。");
-    const chat = {
-      id: data.conversation_id,
-      subject: data.subject,
-      title: data.title,
-      agent_mode: "custom",
-      agent_id: data.agent_id,
-      agent_config: data.agent_config,
-      use_public_knowledge: data.use_public_knowledge,
-      messages: [],
-    };
-    state.chats.unshift(chat);
-    selectChat(chat);
+    await newChat(agent.agent_id);
     if ($("#agentsDialog").open) $("#agentsDialog").close();
   } catch (error) {
     alert(`启动 Agent 失败：${error.message}`);
@@ -2291,7 +2273,7 @@ async function openConversation(conversationId) {
   selectChat(chat);
 }
 
-async function newChat() {
+async function newChat(agentId = null) {
   const response = await apiFetch(`/conversations`, {
     method: "POST",
     headers: {
@@ -2299,7 +2281,8 @@ async function newChat() {
     },
     body: JSON.stringify({
       title: "新对话",
-      agent_mode: "study",
+      agent_mode: agentId ? "custom" : "study",
+      agent_id: agentId,
       subject: state.subject,
     }),
   });
@@ -2331,10 +2314,11 @@ async function newChat() {
 }
 
 function replyStats(message) {
-  if (!message.message_id || (!message.elapsed && message.content.length < 1000)) return "";
+  const source = message.model_used && /^(deepseek|qwen|glm)\//.test(message.model_used) ? esc(message.model_used) : "";
+  if (!message.message_id || (!source && !message.elapsed && message.content.length < 1000)) return "";
   const count = (message.content.match(/\p{Script=Han}/gu) || []).length;
   const size = state.language === "zh" && count ? count + " 个汉字" : message.content.length + " characters";
-  return '<div class="reply-progress">' + size + (message.elapsed ? " · " + message.elapsed + "s" : "") + '</div>';
+  return '<div class="reply-progress">' + (source ? source + " · " : "") + size + (message.elapsed ? " · " + message.elapsed + "s" : "") + '</div>';
 }
 
 function nearEnd() {
@@ -2410,6 +2394,10 @@ async function send() {
     return;
   }
 
+  const cloud = personal.requestOptions(images, {
+    history: chat.messages.length > 0,
+    evidence: $("#useRag").checked && Number($("#topK").value) > 0,
+  });
   const submittedText = input.value;
   const submittedMode = state.mode;
   const submittedLanguage = state.language;
@@ -2435,6 +2423,7 @@ async function send() {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
+        cloud,
         conversation_id: chat.id,
         messages: [
           {
@@ -2925,7 +2914,7 @@ $("#maxTokens").oninput = (event) => {
 
 $("#moreTasks").onclick = () => $("#taskDialog").showModal();
 document.addEventListener("keydown", (event) => {
-  if (!state.auth || document.querySelector("dialog[open]") || event.isComposing) return;
+  if (!state.auth || !$("#keyPage").hidden || document.querySelector("dialog[open]") || event.isComposing) return;
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
     event.preventDefault();
     $("#newChatBtn").click();
@@ -2938,8 +2927,8 @@ const modelPicker = { revision: 0, timer: null, inventory: null };
 const modelText = (zh, en) => state.language === "zh" ? zh : en;
 
 function displayModel(tag) {
-  const name = tag || modelText("请选择模型", "Select a model");
-  $("#modelName").textContent = name;
+  const name = personal.name || tag || modelText("请选择模型", "Select a model");
+  $("#modelName").textContent = personal.restoreFailed ? modelText("API 未恢复 · 本机", "API unavailable · Local") : name;
   $("#statusText").textContent = [modelText("在线", "Online"), getSubjectCopy().switch_label, name].join(" · ");
 }
 
@@ -2981,7 +2970,7 @@ function renderModels(data) {
   const scroll = rows.scrollTop;
   rows.replaceChildren();
   for (const model of data.models) {
-    const active = model.tag === data.current;
+    const active = !personal.name && model.tag === data.current;
     const downloading = job?.running && job.tag === model.tag;
     const row = document.createElement("div");
     row.className = "model-row";
@@ -3088,7 +3077,7 @@ $("#modelRows").onclick = async event => {
   try {
     const result = await modelRequest("/" + action, tag);
     if (auth !== state.auth) return;
-    if (action === "current") displayModel(result.current);
+    if (action === "current") { personal.reset(); personal.openSettings(); displayModel(result.current); }
     if (revision !== modelPicker.revision) return $("#chatSettings").open && loadModels();
     if (action === "current") data.current = result.current;
     if (action === "download") data.job = result;
@@ -3116,6 +3105,7 @@ $("#settingsBtn").onclick = $("#modelInfo").onclick = () => {
   $("#modelListTitle").textContent = modelText("本机模型", "Local models");
   $("#localModels").hidden = false;
   $("#chatSettings").showModal();
+  personal.openSettings();
   loadModels();
 };
 
@@ -3190,6 +3180,10 @@ $("#uploadForm").onsubmit = async (event) => {
 };
 
 async function boot() {
+  await personal.restore();
+  if (!state.auth) return;
+  showWorkspace();
+  keyPage.route();
   try {
     await loadAgents();
     await loadConversationList(state.subject);
@@ -3236,7 +3230,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     state.subject = savedAuth.subject;
     try {
       await refreshAuthProfile();
-      showWorkspace();
       await boot();
     } catch {
       clearAuth("登录状态已失效，请重新登录。");

@@ -104,7 +104,10 @@ def main() -> None:
     # or leaves buttons unwired when building Agent workspaces.
     os.environ["OLLAMA_MODEL"] = os.environ.get("LOCAL_OLLAMA_MODEL", "gemma4:12b")
     os.environ.setdefault("OLLAMA_THINK", "false")
-    check_ollama(os.environ["OLLAMA_BASE_URL"], os.environ["OLLAMA_MODEL"])
+    try:
+        check_ollama(os.environ["OLLAMA_BASE_URL"], os.environ["OLLAMA_MODEL"])
+    except SystemExit:
+        print("本机 Ollama 暂不可用，仍可登录后设置个人 API。")
 
     sys.path.insert(0, str(BACKEND_DIR))
     from app.main import app, local_models  # noqa: E402

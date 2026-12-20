@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import httpx
 import base64
 import json
@@ -7,7 +8,7 @@ import logging
 import math
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -308,11 +309,25 @@ async def call_vllm(
             "json_schema": {"name": "agent_build_output", "schema": response_schema},
         }
 
+    personal = getattr(settings, "personal_provider", None)
+    if personal:
+        # New and reasoning-only IDs may reject sampling or thinking overrides.
+        # Keep the original presets' behavior and otherwise use provider defaults.
+        if settings.vllm_model == "qwen-plus" and personal == "qwen":
+            payload["enable_thinking"] = False
+        elif (personal, settings.vllm_model) in {("deepseek", "deepseek-flash"), ("glm", "glm-4.7-flash")}:
+            payload["thinking"] = {"type": "disabled"}
+        else:
+            payload.pop("temperature")
+        if response_schema is not None:
+            payload["response_format"] = {"type": "json_object"}
     started = time.monotonic()
-    async with httpx.AsyncClient(timeout=provider_timeout(max_tokens)) as client:
-        if on_delta is not None:
-            return await _read_stream(client, f"{settings.vllm_base_url}/chat/completions",
+    async with httpx.AsyncClient(timeout=provider_timeout(max_tokens), trust_env=not personal) as client:
+        streaming = settings.personal_stream if personal else on_delta is not None
+        if streaming:
+            result = await _read_stream(client, f"{settings.vllm_base_url}/chat/completions",
                                       payload, headers, on_delta, ollama=False)
+            return replace(result, model=f"{personal}/{result.model}") if personal else result
         response = await client.post(
             f"{settings.vllm_base_url}/chat/completions",
             json=payload,
@@ -321,7 +336,7 @@ async def call_vllm(
         # Older vLLM versions may only accept json_object. A 400/422 here is
         # the compatibility signal; retry in the legacy mode before surfacing
         # the upstream error.
-        if response_schema is not None and response.status_code in {400, 422}:
+        if not personal and response_schema is not None and response.status_code in {400, 422}:
             payload["response_format"] = {"type": "json_object"}
             response = await client.post(
                 f"{settings.vllm_base_url}/chat/completions",
@@ -332,10 +347,16 @@ async def call_vllm(
         data = response.json()
 
     choice = data["choices"][0]
+    text = choice["message"]["content"].strip()
+    if personal:
+        if not text:
+            raise ValueError("empty completion")
+        if on_delta is not None:
+            await on_delta(text)
     usage = data.get("usage") or {}
     return Completion(
-        text=choice["message"]["content"].strip(),
-        model=settings.vllm_model,
+        text=text,
+        model=f"{personal}/{settings.vllm_model}" if personal else settings.vllm_model,
         finish_reason=choice.get("finish_reason"),
         prompt_tokens=usage.get("prompt_tokens"),
         output_tokens=usage.get("completion_tokens"),
@@ -396,6 +417,20 @@ async def _read_stream(client, url, payload, headers, on_delta, *, ollama) -> Co
     parts = []
     finish = None
     async with client.stream("POST", url, json={**payload, "stream": True}, headers=headers) as response:
+        # httpx closes unread streaming bodies on exit. Keep small error
+        # responses available for the provider's structured error code.
+        if response.is_error and not ollama:
+            try:
+                async with asyncio.timeout(3):
+                    body = bytearray()
+                    async for chunk in response.aiter_bytes(chunk_size=8192):
+                        body.extend(chunk)
+                        if len(body) > 16384:
+                            break
+                    if len(body) <= 16384:
+                        response.extensions["provider_error_body"] = bytes(body)
+            except (TimeoutError, httpx.HTTPError):
+                pass
         response.raise_for_status()
         async for line in response.aiter_lines():
             if not line.strip():
@@ -422,7 +457,8 @@ async def _read_stream(client, url, payload, headers, on_delta, *, ollama) -> Co
                 finish = choice.get("finish_reason")
             if content:
                 parts.append(content)
-                await on_delta(content)
+                if on_delta is not None:
+                    await on_delta(content)
             if finish:
                 break
     text = "".join(parts).strip()

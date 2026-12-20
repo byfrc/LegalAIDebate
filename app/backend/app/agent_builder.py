@@ -16,6 +16,7 @@ from .agent_spec import (
 from .config import BACKEND_DIR, Settings
 from .providers import Completion, complete
 from .schemas import AgentBuildOutput, AgentBuildPreview, AgentPatchOutput, AgentPatchPreview, WorkspaceFileChange
+from .workspace_capabilities import get_capability_definition
 from .workspace_patching import WorkspacePatchError, apply_workspace_patch
 
 
@@ -40,6 +41,8 @@ def _validation_reason(exc: ValidationError) -> str:
     if len(location) > 120 or not re.fullmatch(r"[A-Za-z0-9_.]+", location):
         location = "配置"
     kind = error["type"]
+    if kind == "list_type" and location.endswith(".capabilities"):
+        return f"{location} 应为能力对象数组，未使用平台操作时请返回 []"
     if kind == "missing":
         problem = "缺少必填字段"
     elif kind == "extra_forbidden":
@@ -63,7 +66,7 @@ spec 必须包含 name、description、role、instructions、response_style、us
 workspace 是自由设计的页面，包含 files、data_fields、required_capabilities、capabilities。files 使用 path/content 保存 index.html、styles.css、script.js 以及其他文本文件；可生成自定义布局与交互，不局限于预设组件。不要使用远程资源、import、fetch、iframe、表单提交或外部链接。页面要调用平台能力时，使用 await window.agentAction(action_id, payload)，action_id 必须来自 capabilities，不能自行请求接口。为兼容旧版本，也可以返回 entry_html、styles_css、script_js、actions，但新页面优先使用 files 和 capabilities。
 页面视觉：先完整覆盖用户要求的输入、操作和结果，再为该任务选择一套连贯的视觉语言；用户指定的风格优先。未指定时做成可直接使用的精致产品页面，不要只输出无样式的表单或按钮。用清晰的标题与内容层级、协调的中性色和少量强调色、稳定的字级与间距、易读的对比度组织页面；重点操作要醒目，相关内容自然成组。布局、装饰和组件形式按任务自由设计，不套固定模板，也不强制卡片、渐变或双栏。
 页面细节：在 styles.css 中写出完整但简洁的样式，优先使用系统字体与 CSS 变量；输入框、按钮和结果区的形状、边框、留白及对齐要统一于所选视觉语言。提供可辨认的 hover、focus-visible、disabled、加载、成功、失败和空状态；确保键盘焦点可见。页面在手机和桌面宽度下都能阅读和操作，避免固定宽度造成横向滚动。不要依赖外部字体、图标库或远程图片。用户明确要求把附图作为背景时，平台会自动设置真实图片背景；不要自行编造图片 URL 或嵌入图片字节，正文区域应使用半透明底色保证可读。
-capabilities 是页面可调用的受控能力，每项包含 id、label、kind、input_schema。kind 只能是 save_record、list_records、delete_record、retrieve_knowledge、generate_text、export_text。能力实现和权限由平台注册表控制；保存和读取使用当前会话隔离的数据；retrieve_knowledge 只检索当前 Agent 可见资料；generate_text 使用当前 Agent 配置；export_text 返回可下载文本。
+capabilities 必须是 JSON 对象数组，即使只有一项也保留方括号。示例："capabilities":[{"id":"analyze","label":"分析双方论证","kind":"generate_text","input_schema":{}}]。不需要平台操作时返回 []。id 以小写字母开头，仅用小写字母、数字和下划线，最多 40 个字符。input_schema 是对象，不能是字符串。kind 只能是 save_record、list_records、delete_record、retrieve_knowledge、generate_text、export_text。能力实现和权限由平台注册表控制；保存和读取使用当前会话隔离的数据；retrieve_knowledge 只检索当前 Agent 可见资料；generate_text 使用当前 Agent 配置；export_text 返回可下载文本。
 操作参数与返回值：save_record({data:{字段名:值},record_id?:已有记录ID}) 返回 {record}；list_records({}) 返回 {records}；delete_record({record_id}) 返回 {deleted,record_id}；retrieve_knowledge({query,top_k?:1至6}) 返回 {evidence}；generate_text({prompt,context?:文本,use_rag?:布尔值}) 返回 {text,model_used,evidence}；export_text({content,filename?:文件名}) 返回 {filename,content} 并由平台触发下载。页面中应处理操作失败，并显示结果或错误；不要声称检索结果或生成文字已预先存在。
 data_fields 是页面保存的数据字段，每项包含 key、label、kind。required_capabilities 列出仍需平台扩展的能力；已由 actions 支持的操作不要重复列为“未接通”。
 页面必须有可看见的主要内容。没有真实数据时用清楚标记的示例或空状态，不编造法律资料，不把演示按钮表述为已经完成真实操作。
@@ -100,7 +103,7 @@ patch.changes 是按顺序执行的文件修改，每项包含 file、operation�
 允许的 operation：add_file、replace_file、delete_file、insert_after、insert_before、replace_between、append。
 优先使用 insert_after、insert_before 或 replace_between；anchor 必须在当前文件中恰好出现一次。若原文件有重复的 CSS 选择器或找不到唯一锚点，使用 replace_file 返回该文件的完整新内容。不要把完整文件作为 insert_after、insert_before 或 replace_between 的 content。
 不能删除 index.html；不能访问网络、外部资源、iframe 或未声明的能力。
-如果需要新增或变更页面能力，在 patch.capabilities 中返回完整能力清单；不需要变更时省略 patch.capabilities。
+如果需要新增或变更页面能力，在 patch.capabilities 中返回完整能力对象数组，例如 [{"id":"analyze","label":"分析双方论证","kind":"generate_text","input_schema":{}}]。不需要变更时省略 patch.capabilities。
 如果需要新增或变更保存字段，在 patch.data_fields 中返回完整字段清单；不需要变更时省略 patch.data_fields。
 只能修改用户要求涉及的页面和能力，未提及的文件保持不变。Patch 由后端应用并重新校验，不能声称已经保存或发布。
 用户要求把附图作为背景时，平台会绑定真实图片；不要自行编造图片 URL、嵌入字节或覆盖整页背景。让正文区域保持可读。
@@ -120,18 +123,82 @@ def _unique_object(pairs):
     return result
 
 
+def _generated_capabilities(raw, *, patch=False):
+    """Repair unambiguous model encodings only, before strict schema validation."""
+    error = AgentPatchInvalidOutput if patch else AgentBuildInvalidOutput
+    field = "patch.capabilities" if patch else "spec.workspace.capabilities"
+    if isinstance(raw, str):
+        raw = raw.strip()
+        if raw.startswith(("[", "{")):
+            try:
+                raw = json.loads(raw, object_pairs_hook=_unique_object)
+            except ValueError as exc:
+                raise error(f"{field} 的 JSON 数组格式错误或有重复字段") from exc
+        else:
+            raw = [raw]
+    if isinstance(raw, dict):
+        if "kind" in raw or isinstance(raw.get("id"), str):
+            raw = [raw]
+        else:
+            # Both {"judge": {"kind": "generate_text"}} and
+            # {"generate_text": {"id": "judge"}} are common keyed forms.
+            entries = []
+            for key, item in raw.items():
+                if isinstance(item, str):
+                    item = {"kind": item}
+                elif item is True and get_capability_definition(key):
+                    item = {"kind": key}
+                elif item is False and get_capability_definition(key):
+                    continue
+                if not isinstance(item, dict):
+                    raise error(f"{field} 的映射值应为能力声明或已注册的操作名")
+                item = dict(item)
+                if get_capability_definition(key):
+                    if item.get("kind", key) != key:
+                        raise error(f"{field} 的能力名与 kind 冲突")
+                    item["kind"] = key
+                if "id" in item and item["id"] != key and item.get("kind") != key:
+                    raise error(f"{field} 的操作标识与映射键冲突")
+                item.setdefault("id", key)
+                entries.append(item)
+            raw = entries
+    if not isinstance(raw, list):
+        raise error(f"{field} 应为能力对象数组，未使用平台操作时请返回 []")
+    result = []
+    for index, item in enumerate(raw):
+        if isinstance(item, str):
+            item = {"kind": item}
+        if not isinstance(item, dict):
+            raise error(f"{field}.{index} 缺少能力声明")
+        item = dict(item)
+        kind = item.get("kind")
+        definition = get_capability_definition(kind) if isinstance(kind, str) else None
+        if definition is None:
+            raise error(f"{field}.{index}.kind 缺失或不受支持，请使用已注册的工作台操作")
+        item.setdefault("id", kind)
+        item.setdefault("label", definition.label)
+        if item.get("input_schema") is None:
+            item["input_schema"] = {}
+        result.append(item)
+    return result
+
+
 def _normalize_generated_workspace(data: dict) -> None:
-    """Normalize a model's v3 marker when it still emits legacy page fields.
+    """Normalize generated declarations, then upgrade legacy v3 page fields.
 
     Models sometimes follow the schema version but copy the legacy source
     shape. Converting that shape before validation preserves the page while
     keeping the stored result on the canonical v3 contract.
     """
     spec = data.get("spec")
-    if not isinstance(spec, dict) or spec.get("schema_version") != 3:
+    workspace = spec.get("workspace") if isinstance(spec, dict) else None
+    if not isinstance(workspace, dict):
         return
-    workspace = spec.get("workspace")
-    if not isinstance(workspace, dict) or workspace.get("files") is not None:
+    if workspace.get("capabilities") is not None:
+        workspace["capabilities"] = _generated_capabilities(workspace["capabilities"])
+    if workspace.get("files") is not None:
+        return
+    if spec.get("schema_version") != 3 and workspace.get("capabilities") is None:
         return
     workspace["files"] = [
         {"path": "index.html", "content": workspace.get("entry_html", "")},
@@ -220,6 +287,10 @@ def parse_patch_output(raw: str) -> AgentPatchOutput:
         if start < 0 or start > 500:
             raise AgentPatchInvalidOutput("模型没有返回 JSON Patch")
         data, _ = json.JSONDecoder(object_pairs_hook=_unique_object).raw_decode(text[start:])
+        if isinstance(data, dict) and isinstance(data.get("patch"), dict):
+            patch = data["patch"]
+            if patch.get("capabilities") is not None:
+                patch["capabilities"] = _generated_capabilities(patch["capabilities"], patch=True)
         return AgentPatchOutput.model_validate(data, strict=True)
     except AgentPatchInvalidOutput:
         raise
@@ -358,7 +429,7 @@ async def build_agent_patch_preview(settings: Settings, prompt: str, base_spec: 
             _log_attempt(request_id, attempt, completion, AgentBuildInvalidOutput(str(exc)))
             if completion.truncated:
                 raise AgentPatchInvalidOutput(f"模型输出被截断，未能生成可应用 Patch：{_truncation_reason(completion)}") from exc
-            if attempt >= 2:
+            if getattr(settings, "personal_provider", None) or attempt >= 2:
                 raise AgentPatchInvalidOutput(f"Patch 未能应用：{exc}，诊断编号 {request_id}") from exc
             retry_hint = ("请对该文件使用 replace_file，并在 content 中给出完整的新文件；只改用户要求涉及的样式，保留其它规则。"
                           if "anchor 在文件中出现" in str(exc) or "CSS 片段过大" in str(exc) or "CSS 花括号不平衡" in str(exc) or "边框内仍非浅灰" in str(exc)
@@ -418,7 +489,7 @@ async def build_agent_preview(settings: Settings, prompt: str,
                 return first_preview
             if completion.truncated:
                 raise AgentBuildTruncated(f"{_truncation_reason(completion)}，诊断编号 {request_id}") from exc
-            if attempt >= 2:
+            if getattr(settings, "personal_provider", None) or attempt >= 2:
                 raise AgentBuildInvalidOutput(f"{exc}，诊断编号 {request_id}") from exc
             # A large failed page can exhaust the next attempt's context.
             # Keep only the validation reason, never the rejected output.
@@ -434,7 +505,7 @@ async def build_agent_preview(settings: Settings, prompt: str,
             warnings=[f"「{action.label}」（{action.id}）已声明为{_ACTION_PURPOSE[action.kind]}，但页面脚本没有调用它，"
                       "相关按钮可能只在浏览器内显示固定文字。" for action in unused],
         )
-        if not unused or first_preview is not None or attempt >= 2 or spent_ms > _ACTION_RETRY_BUDGET_MS:
+        if getattr(settings, "personal_provider", None) or not unused or first_preview is not None or attempt >= 2 or spent_ms > _ACTION_RETRY_BUDGET_MS:
             return preview
         first_preview = preview
         calls = "；".join(

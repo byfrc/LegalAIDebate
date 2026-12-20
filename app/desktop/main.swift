@@ -163,7 +163,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         }
         dialog.accessoryView = popup
         dialog.addButton(withTitle: "继续")
-        dialog.addButton(withTitle: "稍后设置")
+        dialog.addButton(withTitle: "稍后设置 / 使用个人 API")
         let local = event["local"] as? Bool == true
         if local {
             dialog.informativeText += "\n模型目录：" + (event["directory"] as? String ?? "")
@@ -201,7 +201,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         dialog.informativeText = (event["directory"] as? String ?? "") + String(format: "\n预计下载 %.1f GB，磁盘可用 %.1f GB。", size, free)
         dialog.addButton(withTitle: "开始下载")
         dialog.addButton(withTitle: "选择文件夹…")
-        dialog.addButton(withTitle: "稍后设置")
+        dialog.addButton(withTitle: "稍后设置 / 使用个人 API")
         while true {
             switch dialog.runModal() {
             case .alertFirstButtonReturn: send(["action": "download"]); return
@@ -345,7 +345,7 @@ final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
             dialog.messageText = "本机模型尚未就绪"
             dialog.informativeText = event["message"] as? String ?? "请检查网络及磁盘空间。"
             dialog.addButton(withTitle: "重试")
-            dialog.addButton(withTitle: "稍后设置")
+            dialog.addButton(withTitle: "稍后设置 / 使用个人 API")
             if event["local"] as? Bool == true { dialog.addButton(withTitle: "选择文件夹…") }
             let answer = dialog.runModal()
             if answer == .alertThirdButtonReturn, let path = modelFolder(event) { send(["action": "folder", "directory": path]) }
