@@ -14,3 +14,4 @@ lxml>=5,<7
 Pillow>=11,<14
 
 keyring>=25.6,<26; sys_platform == "darwin" or sys_platform == "win32"
+quickjs-ng==0.18.0.2

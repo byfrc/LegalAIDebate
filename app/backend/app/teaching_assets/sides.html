@@ -1,0 +1,30 @@
+<section class="arena">
+  <article class="panel side" id="leftPanel"><h2 id="leftName">@@left@@</h2>
+    @@if debate@@
+    <label for="left1">一辩 · 立论</label><textarea id="left1" rows="3" maxlength="1800"></textarea>
+    <label for="left2">二辩 · 质询</label><textarea id="left2" rows="3" maxlength="1800"></textarea>
+    <label for="left3">三辩 · 回应</label><textarea id="left3" rows="3" maxlength="1800"></textarea>
+    @@end@@
+    @@if compare@@<textarea id="left1" aria-labelledby="leftName" rows="10" maxlength="3200" placeholder="输入第一份原文"></textarea>@@end@@
+  </article>
+  <article class="panel setup">
+    <label for="topic">@@topic@@</label><textarea id="topic" rows="3" maxlength="350" placeholder="本次讨论的问题"></textarea>
+    @@if debate@@
+    <label for="rounds">辩论轮数</label><select id="rounds"></select>
+    <div id="reduce" hidden><p id="impact"></p><div class="row"><button id="keep">取消</button><button id="accept">确认缩减</button></div></div>
+    <nav aria-label="切换轮次" id="tabs"></nav>
+    <small>切换轮次会保留双方输入。复盘本轮只提交当前轮的内容。</small>
+    @@end@@
+  </article>
+  <article class="panel side" id="rightPanel"><h2 id="rightName">@@right@@</h2>
+    @@if debate@@
+    <label for="right1">一辩 · 立论</label><textarea id="right1" rows="3" maxlength="1800"></textarea>
+    <label for="right2">二辩 · 质询</label><textarea id="right2" rows="3" maxlength="1800"></textarea>
+    <label for="right3">三辩 · 回应</label><textarea id="right3" rows="3" maxlength="1800"></textarea>
+    @@end@@
+    @@if compare@@<textarea id="right1" aria-labelledby="rightName" rows="10" maxlength="3200" placeholder="输入第二份原文"></textarea>@@end@@
+  </article>
+</section>
+<details class="panel"><summary>反馈标准 · 可修改</summary>
+  <textarea id="rubric" aria-label="反馈标准" maxlength="700" rows="3">@@feedback@@</textarea>
+</details>

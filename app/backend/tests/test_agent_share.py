@@ -54,6 +54,36 @@ class AgentShareTests(ApiTestBase):
         return self.client.post("/api/images?purpose=agent", headers=self.alice,
                                 files={"file": ("secret.png", stream.getvalue())}).json()["image_id"]
 
+    def test_teaching_workspaces_are_portable_without_records(self):
+        from app.teaching_builder import starter, normalize_plan, component_page
+        for prompt in ("民法案例分析", "批改案例题", "多轮辩论工作台", "双栏观点对照"):
+            with self.subTest(task=prompt):
+                plan = normalize_plan(starter(), prompt + "，保存练习、检索资料和导出复盘")
+                workspace = component_page(plan).model_dump()
+                item = self.make(name=prompt, workspace=workspace, publish=True)
+                def start(headers, agent_id):
+                    chat = self.client.post("/api/conversations", headers=headers, json={"agent_id": agent_id})
+                    return "/api/conversations/" + chat.json()["conversation_id"] + "/workspace/actions"
+
+                alice_path = start(self.alice, item["agent_id"])
+                saved = self.client.post(alice_path, headers=self.alice, json={
+                    "action_id": "save", "payload": {"data": {"exercise": "ALICE_PRIVATE", "review": "{}"}}})
+                self.assertEqual(saved.status_code, 200, saved.text)
+                archive = self.export()
+                info = self.inspect(archive)
+                self.assertNotIn("ALICE_PRIVATE", str(info))
+                self.assertEqual(info["spec"]["workspace"], workspace)
+                aid = self.confirm(archive, info["ticket"])["agent_id"]
+                bob_path = start(self.bob, aid)
+                records = self.client.post(bob_path, headers=self.bob, json={"action_id":"list","payload":{}})
+                self.assertEqual(records.json()["result"]["records"], [])
+                with patch.object(main_module, "generate", new_callable=AsyncMock,
+                                  return_value=("仅乙的反馈", "mock")):
+                    reply = self.client.post(bob_path, headers=self.bob, json={
+                        "action_id":"coach","payload":{"prompt":"请反馈", "context":"乙的作答","use_rag":False}})
+                self.assertEqual(reply.json()["result"]["text"], "仅乙的反馈")
+                self.assertFalse(reply.json()["result"]["preview"])
+
     def test_cross_account_round_trip_and_snapshot(self):
         image = self.picture()
         item = self.make(workspace={"background_image_id": image, "files": [

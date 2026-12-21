@@ -51,6 +51,154 @@ class PersonalAPITests(ApiTestBase):
             return httpx.Response(200, text='data: {"choices":[{"delta":{"content":"回答"}}]}\n\ndata: [DONE]\n\n')
         return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
 
+    def test_studio_trial_forwards_history_only_if_authorized(self):
+        cloud = self.connect()
+        body = dict(cloud=cloud, prompt="试用提问", role="教师", instructions="引用我的答案", response_style="简洁",
+                    history=[dict(user="历史问题", assistant="历史回答")])
+        before = len(self.calls)
+        for history in (False, True):
+            cloud["history"] = history
+            result = self.post("/agents/teaching/trial", body)
+            self.assertEqual(result.status_code, 200, result.text)
+            sent = str(self.calls[-1][1]["messages"])
+            self.assertEqual("历史问题" in sent, history)
+            self.assertEqual("历史回答" in sent, history)
+            self.assertIn("试用提问", sent)
+        self.status = 429
+        result = self.post("/agents/teaching/trial", body)
+        self.assertNotIn(self.key, result.text)
+        self.assertEqual(len(self.calls), before + 3)
+
+    def test_teaching_plan_and_page_never_retry_a_billable_completion(self):
+        from app.teaching_builder import starter
+        cloud = self.connect()
+        plan = starter()
+        plan.mode = "custom"
+        body = {"prompt": "创建教学页面", "cloud": cloud}
+        before = len(self.calls)
+        response = self.post("/agents/teaching/plan", body)
+        self.assertEqual(response.json()["detail"]["code"], "format")
+        self.assertEqual(len(self.calls), before + 1)
+        body["plan"] = plan.model_dump()
+        self.assertEqual(self.post("/agents/teaching/base", body).status_code, 200)
+        self.assertEqual(len(self.calls), before + 1)
+        self.status = 429
+        failure = self.post("/agents/teaching/page", body)
+        self.assertEqual(failure.json()["detail"]["code"], "provider")
+        self.assertNotIn(self.key, failure.text)
+        self.assertEqual(len(self.calls), before + 2)
+
+    def test_glm_explanation_build_and_local_recovery(self):
+        from app.teaching_builder import starter, TeachingPage
+        cloud = self.connect("glm")
+        original = self.respond
+        plan = starter()
+        plan.mode = "custom"
+        plan.title = "民法概念讲解助教"
+        answer = plan.model_dump_json()
+
+        def serve(request):
+            original(request)
+            if self.calls[-1][1].get("stream"):
+                data = json.dumps({"choices": [{"delta": {"content": answer}}]})
+                return httpx.Response(200, text=f"data: {data}\n\ndata: [DONE]\n\n")
+            return httpx.Response(200, json={"choices": [{"message": {"content": answer}}]})
+
+        self.respond = serve
+        before = len(self.calls)
+        body = {"prompt": "我需要制作一个能够讲解民法概念的助教。工作台左侧输入民法概念，右侧输出该概念出自的法条与详细讲解",
+                "cloud": cloud}
+        response = self.post("/agents/teaching/plan", dict(body, guided=True))
+        self.assertEqual(response.status_code, 200, response.text)
+        body["plan"] = response.json()["plan"]
+        self.assertEqual(body["plan"]["mode"], "explain")
+        self.assertFalse(response.json()["guidance"]["ask"])
+        for stage in ("base", "page"):
+            result = self.post("/agents/teaching/" + stage, body)
+            self.assertEqual(result.status_code, 200, result.text)
+        markup = result.json()["spec"]["workspace"]["files"][0]["content"]
+        self.assertIn("民法概念", markup)
+        self.assertIn("相关法条与详细讲解", markup)
+        self.assertEqual(len(self.calls), before + 1)
+        body["plan"]["mode"] = "custom"
+        page = TeachingPage(entry_html="<main>测试</main>", styles_css="main{margin:0}",
+                            script_js="const privateSource = ;", capabilities=[], summary="测试")
+        answer = page.model_dump_json()
+        with self.assertLogs("app.teaching_builder", level="WARNING") as messages:
+            failure = self.post("/agents/teaching/page", body)
+        self.assertEqual(failure.json()["detail"]["code"], "script.syntax_error")
+        self.assertIn(failure.json()["detail"]["diagnostic"], str(messages.output))
+        self.assertNotIn("privateSource", failure.text + str(messages.output))
+        self.assertNotIn(self.key, str(messages.output))
+        self.assertEqual(len(self.calls), before + 2)
+        body["plan"]["mode"] = "explain"
+        self.assertEqual(self.post("/agents/teaching/page", body).status_code, 200)
+        self.assertEqual(len(self.calls), before + 2)
+        body["plan"]["mode"] = "custom"
+        page.script_js = "const label = '法条\n讲解';"
+        answer = page.model_dump_json()
+        result = self.post("/agents/teaching/page", body)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(len(self.calls), before + 3)
+        self.assertIn(r"法条\n讲解", result.json()["spec"]["workspace"]["files"][2]["content"])
+
+    def test_glm_file_retry_is_explicit_and_only_requests_the_broken_file(self):
+        from app.teaching_builder import starter
+        from test_teaching_files import CIVIL, block
+        cloud = self.connect("glm")
+        original = self.respond
+        answer = CIVIL.replace("button.onclick", "const broken = ;\nbutton.onclick")
+
+        def serve(request):
+            original(request)
+            if self.calls[-1][1].get("stream"):
+                chunk = json.dumps({"choices": [{"delta": {"content": answer}}]})
+                return httpx.Response(200, text=f"data: {chunk}\n\ndata: [DONE]\n\n")
+            return httpx.Response(200, json={"choices": [{"message": {"content": answer}}]})
+
+        self.respond = serve
+        before = len(self.calls)
+        body = dict(plan={**starter().model_dump(), "mode": "custom"}, prompt="自定义民法讲解", cloud=cloud)
+        error = self.post("/agents/teaching/page", body).json()["detail"]
+        self.assertEqual(error["recovery"]["targets"], ["script.js"])
+        self.assertEqual(len(self.calls), before + 1)
+        self.assertNotIn("response_format", self.calls[-1][1])
+        body["resume"] = error["recovery"]["token"]
+        answer = block("script.js", CIVIL.split("<<<FILE script.js>>>\n")[1].split("\n<<<END>>>")[0])
+        result = self.post("/agents/teaching/page", body)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(len(self.calls), before + 2)
+        system, user = self.calls[-1][1]["messages"]
+        self.assertIn("<<<FILE script.js>>>", system["content"])
+        self.assertNotIn("<<<FILE index.html>>>", system["content"])
+        self.assertNotIn("grid-template-columns", str(user))
+        self.assertNotIn(body["resume"], str(user))
+        self.assertNotIn(self.key, result.text + str(user))
+
+    def test_studio_edits_only_send_page_context_and_never_retry_personal_api(self):
+        cloud = self.connect()
+        spec = dict(name="工作台", instructions="隐藏的助手指令",
+                    workspace={"entry_html": "<main>测试页面</main>", "script_js": "const existing = 1;"})
+        for prompt in ["修改背景色", "改写原有标题", "修改点击逻辑"]:
+            before = len(self.calls)
+            result = self.post("/agents/teaching/patch", dict(prompt=prompt, spec=spec, cloud=cloud))
+            self.assertEqual(result.status_code, 502, result.text)
+            self.assertEqual(len(self.calls), before + 1)
+            sent = str(self.calls[-1][1]["messages"])
+            self.assertIn("测试页面", sent)
+            self.assertNotIn("隐藏的助手指令", sent)
+            self.assertEqual("const existing" in sent, prompt == "修改点击逻辑")
+            self.assertNotIn(self.key, result.text)
+            self.assertNotIn("测试页面", result.text)
+        before = len(self.calls)
+        failure = self.post("/agents/teaching/patch", dict(prompt="改助教指令", spec=spec, cloud=cloud))
+        self.assertEqual(failure.status_code, 502)
+        self.assertIn("隐藏的助手指令", str(self.calls[-1][1]["messages"]))
+        self.assertNotIn("测试页面", str(self.calls[-1][1]["messages"]))
+        denied = self.post("/agents/teaching/patch", dict(prompt="改标题", spec=spec, cloud=cloud, repair_issue="style"))
+        self.assertEqual(denied.status_code, 422)
+        self.assertEqual(len(self.calls), before + 1)
+
     def connect(self, provider="deepseek", **opts):
         response = self.post(f"/personal/{provider}/connect", {"key": self.key, **opts})
         self.assertEqual(response.status_code, 200, response.text)

@@ -1,0 +1,44 @@
+<main id="lesson" data-kind="@@kind@@" data-rounds="@@rounds@@">
+  <header>
+    <div class="row"><span class="eyebrow">@@label@@</span><button id="sample">@@sampleLabel@@</button></div>
+    <h1>@@title@@</h1><p>@@goal@@</p>
+  </header>
+  @@if search@@
+  <details class="panel"><summary>检索学习资料</summary>
+    <div class="row"><input id="query" type="search" maxlength="1000" aria-label="检索词" placeholder="输入要查找的概念或条文"><button id="find">检索资料</button></div>
+    <div id="sources"></div>
+  </details>
+  @@end@@
+  @@if explain@@<div class="grid explanation"><section class="panel">@@end@@
+  @@lesson@@
+  <div class="row actions">
+    @@if hints@@<button id="hint">获取提示</button>@@end@@
+    @@if practice@@<button class="primary" id="grade">@@submit@@</button>@@end@@
+    @@if debate@@<button id="grade">复盘本轮</button><button class="primary" id="all">逐轮复盘</button>@@end@@
+    @@if compare@@<button class="primary" id="grade">对照分析</button>@@end@@
+    @@if explain@@<button class="primary" id="grade">开始讲解</button>@@end@@
+  </div>
+  <p id="notice" role="status" aria-live="polite"></p>
+  @@if hints@@
+  <aside class="panel" id="clue" hidden>
+    <div class="row"><strong id="clueTitle"></strong><small id="clueSource"></small></div>
+    <div id="clueText"></div>
+  </aside>
+  @@end@@
+  @@if explain@@
+  </section><section class="panel">
+    <h2 id="resultTitle">@@explanation@@</h2>
+    <p id="emptyResult">输入内容后点击「开始讲解」，结果会显示在这里。</p>
+  @@end@@
+  <section class="panel" id="review" hidden>
+    <div class="row"><strong id="heading">学习反馈</strong><span id="source"></span></div>
+    <div id="output"></div>
+    <details><summary>查看或编辑反馈原文</summary><textarea aria-label="反馈原文" id="raw" rows="6"></textarea></details>
+  </section>
+  @@if explain@@</section></div>@@end@@
+  <div class="row tools">
+    @@if records@@<button id="save">保存练习</button><button id="list">查看记录</button>@@end@@
+    @@if export@@<button id="export">导出复盘</button>@@end@@
+  </div>
+  @@if records@@<section id="history" class="panel" hidden></section>@@end@@
+</main>

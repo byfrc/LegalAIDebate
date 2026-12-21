@@ -62,7 +62,8 @@ function renderImageDrafts(kind) {
     remove.disabled = kind === "chat" && state.pendingReply?.chat.id === state.active;
     remove.setAttribute("aria-label", "移除图片");
     remove.onclick = () => { if (item.id) apiFetch(`/images/${item.id}`, {method:"DELETE"}).catch(() => {});
-      URL.revokeObjectURL(item.url); draftImages(kind).splice(index, 1); renderImageDrafts(kind); };
+      URL.revokeObjectURL(item.url); draftImages(kind).splice(index, 1); renderImageDrafts(kind);
+      if (kind === "agent") teaching.imagesChanged(); };
     row.append(image, label, remove); target.append(row);
   });
 }
@@ -71,7 +72,9 @@ async function addImageFiles(kind, files) {
   if (kind === "chat" && state.pendingReply?.chat.id === state.active) return;
   const draft = draftImages(kind);
   const targetChatId = kind === "chat" ? getChat()?.id : null;
-  if (kind === "agent") { agentBuilder.preview = null; $("#agentBuildPreview")?.classList.add("is-hidden"); }
+  if (kind === "agent" && agentEditor.busy) return;
+  if (kind === "agent" && !$("#agentId").value) teaching.imagesChanged();
+  else if (kind === "agent") { agentBuilder.preview = null; $("#agentBuildPreview")?.classList.add("is-hidden"); }
   const status = $(kind === "agent" ? "#agentBuildStatus" : "#chatImageStatus");
   const incoming = [...files];
   const accepted = incoming.filter((file) => ["image/jpeg", "image/png", "image/webp"].includes(file.type));
@@ -98,6 +101,7 @@ async function addImageFiles(kind, files) {
     if (kind === "agent" || getChat()?.id === targetChatId) renderImageDrafts(kind);
   }
   if (kind === "agent" || getChat()?.id === targetChatId) {
+    if (kind === "agent" && !$("#agentId").value) teaching.update();
     const failed = draft.filter((item) => item.error).length;
     status.textContent = failed ? `${failed} 张图片上传失败，请移除后重试。`
       : ignored ? `已添加 ${draft.length} 张图片；其他格式未上传。` : `已添加 ${draft.length} 张图片。`;
@@ -292,6 +296,7 @@ function cacheConversation(chat) {
 }
 
 const $ = (selector) => document.querySelector(selector);
+const teaching = createTeachingBuilder();
 const messagesBox = $("#chatMessages");
 const historyBox = $("#historyList");
 
@@ -395,6 +400,7 @@ function clearAuth(message = "") {
   personal.reset();
   agentBuilder.controller?.abort();
   resetAgentBuilder();
+  setAgentEditorBusy(false);
   agentEditor.loadRequest += 1;
   agentEditor.compareRequest += 1;
   $("#agentsDialog").close();
@@ -411,6 +417,7 @@ function clearAuth(message = "") {
   ++modelPicker.revision;
   clearTimeout(modelPicker.timer);
   modelPicker.inventory = null;
+  modelPicker.provider = null;
   $("#modelRows").replaceChildren();
   state.auth = null;
   state.currentAgent = null;
@@ -557,7 +564,7 @@ function changeLanguage(lang) {
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
   $("#libraryQuery").placeholder = lang === "zh" ? "民法典第577条、指导案例1号或公报案名" : "Chinese statute, article or case title";
   $("#libraryQuery").setAttribute("aria-label", $("#libraryQuery").placeholder);
-  document.title = copy.brand_name + " v1.4.1 · " + copy.workspace_label;
+  document.title = copy.brand_name + " v1.5.1 · " + copy.workspace_label;
   $("#zhBtn").classList.toggle("active", lang === "zh");
   $("#enBtn").classList.toggle("active", lang === "en");
   document.querySelectorAll("[data-i18n]").forEach((element) => {
@@ -691,11 +698,18 @@ function workspaceDocument(workspace, bridgeToken, runtime = "preview", backgrou
   const generateIds = JSON.stringify(workspaceCapabilities(workspace)
     .filter((action) => action.kind === "generate_text").map((action) => action.id)).replace(/</g, "\\u003c");
   const bridge = `const bridgeToken=${JSON.stringify(bridgeToken)};const pending=new Map();window.agentAction=(actionId,payload={})=>new Promise((resolve,reject)=>{const requestId=crypto.randomUUID();const timer=setTimeout(()=>{pending.delete(requestId);reject(new Error('操作超时'))},${generateIds}.includes(actionId)?${WORKSPACE_GENERATE_TIMEOUT_MS}:${WORKSPACE_ACTION_TIMEOUT_MS});pending.set(requestId,{resolve,reject,timer});parent.postMessage({channel:'agent-workspace-v1',bridgeToken,requestId,actionId,payload},'*')});window.addEventListener('message',event=>{if(event.source!==parent||event.data?.channel!=='agent-workspace-v1-response'||event.data.bridgeToken!==bridgeToken)return;const item=pending.get(event.data.requestId);if(!item)return;clearTimeout(item.timer);pending.delete(event.data.requestId);event.data.ok?item.resolve(event.data.result):item.reject(new Error(event.data.error||'操作失败'))});`;
+  const styleBridge = runtime === "preview" ? `window.addEventListener("message", event => {
+    if (event.source !== parent || event.data?.channel !== "studio-preview-style" ||
+        event.data.bridgeToken !== bridgeToken || typeof event.data.css !== "string") return;
+    document.getElementById("agent-workspace-styles").textContent = event.data.css;
+  });` : "";
+  const declarations = JSON.stringify(workspaceCapabilities(workspace).map(c => [c.id,c.kind])).replace(/</g,"\\u003c");
+  const sdk = "(" + installWorkspaceSDK.toString() + ")(" + declarations + "," + (runtime === "preview") + ");";
   const markdownBridge = `window.agentMarkdown?.watchActions(${generateIds});`;
   const badge = runtime === "live" ? "真实平台结果" : "预览模拟结果";
   const responsiveSafety = `@media (max-width:720px){html,body{max-width:100%;overflow-x:hidden}body{padding:12px}textarea,input,select,button{max-width:100%;min-width:0} [style*="display: flex"],[style*="display:flex"]{flex-direction:column!important;min-width:0!important;max-width:100%!important} [style*="flex: 1"],[style*="flex:1"]{width:100%!important;min-width:0!important;max-width:100%!important} [style*="grid-template-columns"],[style*="grid-template-columns:"]{grid-template-columns:minmax(0,1fr)!important}}`;
   const background = backgroundUrl ? `html,body{min-height:100%;background-image:url("${backgroundUrl}")!important;background-position:center center!important;background-size:cover!important;background-attachment:fixed!important}` : "";
-  return `<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'"><style>html{box-sizing:border-box;font-family:system-ui,sans-serif}*,*:before,*:after{box-sizing:inherit}body{margin:0;padding:20px;overflow-wrap:anywhere}#agent-workspace-runtime-badge{display:inline-block;margin:0 0 12px;padding:4px 8px;border-radius:999px;background:${runtime === "live" ? "#eaf7f1" : "#fff5df"};color:${runtime === "live" ? "#26795d" : "#8b651f"};font:700 11px/1.2 system-ui,sans-serif}</style><style>${responsiveSafety}</style><style>${css}</style><style>${background}</style></head><body><div id="agent-workspace-runtime-badge" role="status">${badge}</div>${html}<script>${markdownRuntime}\n${bridge}\n${markdownBridge}\n${js}<\/script></body></html>`;
+  return `<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'"><style>html{box-sizing:border-box;font-family:system-ui,sans-serif}*,*:before,*:after{box-sizing:inherit}body{margin:0;padding:20px;overflow-wrap:anywhere}#agent-workspace-runtime-badge{display:inline-block;margin:0 0 12px;padding:4px 8px;border-radius:999px;background:${runtime === "live" ? "#eaf7f1" : "#fff5df"};color:${runtime === "live" ? "#26795d" : "#8b651f"};font:700 11px/1.2 system-ui,sans-serif}</style><style>${responsiveSafety}</style><style id="agent-workspace-styles">${css}</style><style>${background}</style></head><body><div id="agent-workspace-runtime-badge" role="status">${badge}</div>${html}<script>${markdownRuntime}\n${bridge}\n${styleBridge}\n${markdownBridge}\n${sdk}\n${js}<\/script></body></html>`;
 }
 
 async function loadWorkspaceFrame(frame, workspace, runtime) {
@@ -1539,6 +1553,7 @@ function collectWorkspaceFields() {
 
 function renderEditorWorkspacePreview() {
   const workspace = agentEditor.workspace;
+  if ($("#agentsDialog").classList.contains("creating")) return;
   const panel = $("#agentPagePreview");
   const button = $("#previewAgentPageBtn");
   button.disabled = !workspace || agentEditor.busy;
@@ -1584,16 +1599,16 @@ function serializeAgentFormPayload(agentId, publish) {
 function hasUnsavedAgentChanges() {
   return !$("#agentEditorPane").classList.contains("is-hidden")
     && (agentEditor.sourceVersion !== null || agentFormSnapshot() !== agentEditor.baseline
-      || Boolean($("#agentBuildPrompt").value.trim()));
+      || teaching.dirty() || Boolean($("#agentBuildPrompt").value.trim()));
 }
 
 function confirmAgentEditorChange() {
-  return !hasUnsavedAgentChanges() || confirm("当前表单有尚未保存的配置，继续操作将放弃这些修改。是否继续？");
+  return !hasUnsavedAgentChanges() || confirm("当前有尚未保存的配置或制作进度，离开后将丢失。是否继续？");
 }
 
 function setAgentEditorBusy(busy) {
   agentEditor.busy = busy;
-  document.querySelectorAll("#agentForm input, #agentForm select, #agentForm textarea, #agentForm button, #agentVersionPane button, #agentVersionPane select, #agentBuilderForm textarea, #agentBuilderForm select, #agentBuilderForm button:not(#cancelAgentBuildBtn), #applyAgentBuildBtn, #newAgentBtn, #agentImportBtn, .agent-list-actions button")
+  document.querySelectorAll("#agentForm input, #agentForm select, #agentForm textarea, #agentForm button, #agentVersionPane button, #agentVersionPane select, #agentBuilderForm textarea, #agentBuilderForm input, #agentBuilderForm select, #agentBuilderForm button:not(#cancelAgentBuildBtn), #applyAgentBuildBtn, #newAgentBtn, #agentImportBtn, .agent-list-actions button")
     .forEach((control) => { control.disabled = busy || control.dataset.unavailable === "true"; });
   $("#previewAgentPageBtn").disabled = busy || !agentEditor.workspace;
 }
@@ -1619,6 +1634,7 @@ function showAgentEditor(agent = null, draft = null, versions = []) {
   $("#publishAgentDraftBtn").classList.toggle("is-hidden", !draft);
   renderAgentVersions(agent, versions);
   setAgentEditorBusy(agentEditor.busy);
+  if (!agent) teaching.update();
   const saved = state.agents.find((item) => item.agent_id === agent?.agent_id);
   const knowledgeFile = $("#agentKnowledgeFile");
   const knowledgeButton = $("#agentUploadForm button[type=submit]");
@@ -1643,6 +1659,7 @@ function showAgentEditor(agent = null, draft = null, versions = []) {
 }
 
 function resetAgentBuilder() {
+  teaching.reset();
   imageDrafts.agent.forEach((item) => URL.revokeObjectURL(item.url));
   imageDrafts.agent = [];
   renderImageDrafts("agent");
@@ -1664,20 +1681,21 @@ function resetAgentBuilder() {
 function configureAgentBuilder(agent, versions) {
   const editing = Boolean(agent);
   agentBuilder.baseVersions = versions || [];
+  teaching.configure(editing);
   $("#agentBuilderPane").classList.remove("is-hidden");
-  $("#agentBuilderHeading").textContent = editing ? "用一句话修改助教" : "用一句话制作助教";
+  $("#agentBuilderHeading").textContent = editing ? "用一句话修改助教" : "制作对话";
   $("#agentBuildPreviewHeading").textContent = editing ? "修改方案 · 尚未保存" : "生成方案 · 尚未保存";
   $("#agentBuilderSteps").textContent = editing
-    ? "选择版本 → 预览页面变化 → 保存新版" : "描述需求 → 试用页面 → 保存草稿";
+    ? "选择版本 → 预览页面变化 → 保存新版" : "描述需求 → 确认教学方案 → 试用并保存";
   $("#agentBuildPromptLabel").textContent = editing ? "你希望怎样修改这个助教？" : "你希望这个助教怎样帮助你？";
   $("#agentBuildPrompt").placeholder = editing
     ? "例如：保留原有页面，增加保存和查看案例笔记的按钮，其他配置保持不变。"
-    : "例如：帮我精读判决书，先整理案情，再逐项核对争点和裁判理由。";
+    : "描述你的想法…  Shift + Enter 换行";
   $("#agentBuilderHint").textContent = editing
     ? "已有工作台会按描述增量修改。试用新页面并检查变更后，可保存为新版本。"
-    : "生成后可试用页面、检查可用操作和待扩展能力；采用并发布后，页面可在新会话调用已声明操作。";
-  $("#generateAgentBtn").textContent = editing ? "生成修改预览" : "生成配置预览";
-  $("#agentBuilderForm").querySelector(".agent-builder-examples").classList.toggle("is-hidden", editing);
+    : "制作进度暂存在本次编辑中。预览使用模拟操作，采用并保存后可保留助教配置。";
+  $("#generateAgentBtn").textContent = editing ? "生成修改预览" : "发送";
+  $("#studioIdeas .agent-builder-examples").classList.toggle("is-hidden", editing);
   $("#agentBuildBaseLabel").classList.toggle("is-hidden", !editing);
   const select = $("#agentBuildBaseVersion");
   select.classList.toggle("is-hidden", !editing);
@@ -1764,6 +1782,7 @@ function appendWorkspacePreview(parent, workspace, title) {
   frame.workspaceSpec = workspace;
   frame.bridgeToken = crypto.randomUUID();
   frame.previewRecords = [];
+  frame.onload = () => { frame.previewLoaded = Boolean(frame.srcdoc); };
   parent.append(frame);
   loadWorkspaceFrame(frame, workspace, "preview");
 }
@@ -1854,18 +1873,23 @@ function renderAgentBuildPreview(data) {
     content.append(heading, list);
   });
   $("#agentBuildPreview").classList.remove("is-hidden");
-  refreshGeneratedPreview();
+  if ($("#agentId").value) refreshGeneratedPreview();
 }
 
 async function generateAgentPreview(event) {
   event.preventDefault();
   if (agentEditor.busy) return;
   const agentId = $("#agentId").value;
+  if (!agentId) return teaching.design();
   const baseVersionId = agentId ? $("#agentBuildBaseVersion").value : "";
   const baseVersion = agentBuilder.baseVersions.find((item) => item.version_id === baseVersionId);
   const usePatch = Boolean(agentId && baseVersion?.spec?.workspace);
   if (agentId && !baseVersionId) return;
   const prompt = $("#agentBuildPrompt").value.trim();
+  if ([...prompt].length > 4000) {
+    $("#agentBuildStatus").textContent = "修改要求超过 4000 字，请分次修改。原文已保留。";
+    return;
+  }
   const images = [...draftImages("agent")];
   if (!prompt && !images.length) {
     $("#agentBuildStatus").textContent = "请先描述你想要的助教。";
@@ -2123,6 +2147,7 @@ async function manageAgentKnowledge(agent) {
 }
 
 async function startAgent(agent) {
+  if (agentEditor.busy || !confirmAgentEditorChange()) return;
   try {
     await newChat(agent.agent_id);
     if ($("#agentsDialog").open) $("#agentsDialog").close();
@@ -2527,8 +2552,10 @@ async function refreshStatus() {
 
     if (!response.ok) throw new Error("模型状态读取失败");
     $("#statusDot").style.background = "#16b98d";
+    modelPicker.provider = data.provider;
     displayModel(data.model);
   } catch {
+    modelPicker.provider = null;
     $("#statusDot").style.background = "#ff7180";
     $("#statusText").textContent = "后端未连接";
     $("#modelName").textContent = "离线";
@@ -2635,10 +2662,17 @@ $("#knowledgeBtn").onclick = async () => {
   }
 };
 
+window.addEventListener("beforeunload", (event) => {
+  if ($("#agentsDialog").open && hasUnsavedAgentChanges()) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
 $("#myAgentsBtn").onclick = async () => {
   closeSidebar();
   try {
     await loadAgents();
+    resetAgentBuilder();
     $("#agentEditorPane").classList.add("is-hidden");
     $("#agentsDialog").showModal();
   } catch (error) {
@@ -2658,6 +2692,7 @@ $("#closeAgentsBtn").onclick = () => {
   if (agentEditor.busy || !confirmAgentEditorChange()) return;
   agentEditor.loadRequest += 1;
   agentEditor.compareRequest += 1;
+  resetAgentBuilder();
   $("#agentsDialog").close();
 };
 $("#agentsDialog").addEventListener("cancel", (event) => {
@@ -2716,6 +2751,8 @@ installImageDropZone($("#chatComposer"), "chat");
 installImageDropZone($("#agentBuilderForm"), "agent");
 $("#cancelAgentBuildBtn").onclick = () => agentBuilder.controller?.abort();
 $("#agentBuildPrompt").oninput = () => {
+  teaching.count();
+  if (!$("#agentId").value) return teaching.changed();
   agentBuilder.preview = null;
   $("#agentBuildPreview").classList.add("is-hidden");
   $("#agentBuildStatus").textContent = "";
@@ -2728,14 +2765,15 @@ $("#agentBuildBaseVersion").onchange = () => {
 document.querySelectorAll(".agent-builder-examples button").forEach((button) => {
   button.onclick = async () => {
     if (button.dataset.example === "debate-compare") {
+      if (agentEditor.busy || !confirmAgentEditorChange()) return;
+      const id = agentBuilder.request;
       try {
         const response = await fetch("./examples/debate-compare.json");
         if (!response.ok) throw new Error("示例文件读取失败。");
         const example = await response.json();
-        fillAgentFields(example);
-        agentEditor.sourceVersion = "example";
-        $("#agentBuildStatus").textContent = "双栏示例已填入下方表单。可试用页面，再保存并发布。";
-        $("#agentForm").scrollIntoView({ behavior: "smooth", block: "start" });
+        if (id !== agentBuilder.request) return;
+        showAgentEditor();
+        teaching.example(example);
       } catch (error) {
         $("#agentBuildStatus").textContent = error.message;
         $("#agentBuildStatus").classList.add("is-error");
@@ -2749,7 +2787,7 @@ document.querySelectorAll(".agent-builder-examples button").forEach((button) => 
 });
 $("#applyAgentBuildBtn").onclick = () => {
   const agentId = $("#agentId").value;
-  if (agentEditor.busy || !agentBuilder.preview) return;
+  if (agentEditor.busy || !agentBuilder.preview || (!agentId && !teaching.current())) return;
   if (agentId && (agentBuilder.preview.base_version_id !== $("#agentBuildBaseVersion").value
       || agentBuilder.preview.agent_revision !== Number($("#agentRevision").value))) {
     $("#agentBuildStatus").textContent = "起点版本或 Agent 已变化，请重新生成修改方案。";
@@ -2808,8 +2846,10 @@ $("#agentForm").onsubmit = async (event) => {
   if (agentEditor.busy) return;
   const agentId = $("#agentId").value;
   const publish = event.submitter?.value === "publish";
+  if (!agentId && !teaching.canSave(publish)) return;
   const payload = serializeAgentFormPayload(agentId, publish);
   setAgentEditorBusy(true);
+  if (!agentId) teaching.update();
   try {
     const response = await apiFetch(agentId ? `/agents/${agentId}` : "/agents", {
       method: agentId ? "PATCH" : "POST",
@@ -2826,6 +2866,7 @@ $("#agentForm").onsubmit = async (event) => {
     alert(`保存 Agent 失败：${error.message}`);
   } finally {
     setAgentEditorBusy(false);
+    if (!$("#agentId").value) teaching.update();
   }
 };
 

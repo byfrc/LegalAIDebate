@@ -14,7 +14,8 @@ from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import httpx
 
-from . import agent_share, personal_api
+from . import agent_share, personal_api, teaching_builder, studio_progress
+from .teaching_guide import TrialRequest
 from .auth import (
     AuthSession,
     LoginRateLimiter,
@@ -130,7 +131,7 @@ login_rate_limiter = LoginRateLimiter(
 rag_manager = SubjectRAGManager(settings)
 agent_rag_manager = AgentRAGManager(settings)
 
-app = FastAPI(title=settings.app_name, version="1.4.1")
+app = FastAPI(title=settings.app_name, version="1.5.1")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -200,6 +201,7 @@ def require_auth(
 
 
 app.include_router(personal_api.router(settings, require_auth))
+app.include_router(studio_progress.router(settings, require_auth))
 
 
 @app.post("/api/images")
@@ -475,6 +477,80 @@ async def add_agent(
     fields = normalize_agent_fields(payload.model_dump(exclude={"subject", "publish"}), user.username)
     agent = create_agent(settings.conversation_db_path, user.username, subject, fields, publish=payload.publish)
     return agent_response(agent)
+
+
+@app.post("/api/agents/teaching/plan", response_model=teaching_builder.PlanPreview)
+async def plan_teaching(payload: teaching_builder.PlanRequest, user: AuthSession = Depends(require_auth)):
+    images = request_images(payload.image_ids, user)
+    model = personal_api.resolve(local_models, user, payload.cloud, images)
+    return await teaching_builder.preview("plan", model, payload, images)
+
+
+@app.post("/api/agents/teaching/trial")
+async def trial_teaching(payload: TrialRequest, user: AuthSession = Depends(require_auth)):
+    """Run a text-only trial without creating agents, conversations or knowledge stores."""
+    model = personal_api.resolve(local_models, user, payload.cloud, [])
+    history = []
+    if not payload.cloud or payload.cloud.history:
+        for exchange in payload.history:
+            history.extend([{"role": "user", "content": exchange.user},
+                            {"role": "assistant", "content": exchange.assistant}])
+    history.append({"role": "user", "content": payload.prompt})
+    if sum(len(m["content"]) for m in history) > 18000:
+        raise HTTPException(422, "试用对话过长，请清空后再试。")
+    fields = payload.model_dump(include={"role", "instructions", "response_style"})
+    messages = build_messages(history, "", "custom", subject=user.subject, custom_agent=fields,
+                              timezone_name=settings.app_timezone)
+    try:
+        async with asyncio.timeout(120):
+            answer, _ = await generate(settings=model, messages=messages, temperature=0.35, max_tokens=1200)
+    except (TimeoutError, httpx.TimeoutException):
+        raise HTTPException(504, "试用超时，输入已保留。") from None
+    except Exception as exc:
+        if payload.cloud:
+            raise personal_api.cloud_error(exc) from None
+        raise HTTPException(502, "模型暂时不可用，请检查后重试。") from None
+    if not answer.strip():
+        raise HTTPException(502, "没有收到回复，请重试。")
+    return {"text": answer, "mock": model.model_provider == "mock"}
+
+
+@app.post("/api/agents/teaching/base", response_model=AgentBuildPreview)
+async def preview_teaching_base(payload: teaching_builder.BuildRequest, user: AuthSession = Depends(require_auth)):
+    return await teaching_builder.preview("base", settings, payload, [])
+
+
+@app.post("/api/agents/teaching/page", response_model=AgentBuildPreview)
+async def preview_teaching_page(payload: teaching_builder.BuildRequest, user: AuthSession = Depends(require_auth)):
+    images = request_images(payload.image_ids, user)
+    model = personal_api.resolve(local_models, user, payload.cloud, images) if payload.plan.mode == "custom" else settings
+    preview = await teaching_builder.preview("page", model, payload, images, (user.username, user.subject))
+    return attach_background_image(preview, payload.prompt, payload.image_ids)
+
+
+@app.post("/api/agents/teaching/patch", response_model=teaching_builder.StudioPatchPreview)
+async def patch_teaching(payload: teaching_builder.CheckedPatchRequest, user: AuthSession = Depends(require_auth)):
+    """Preview changes to an unsaved page, including user-edited configuration."""
+    base = normalize_agent_fields(payload.spec.model_dump(), user.username)
+    if not base.get("workspace"):
+        raise HTTPException(422, "请先生成工作台页面。")
+    images = request_images(payload.image_ids, user)
+    if images and background_only_request(payload.prompt):
+        if payload.scope not in {"auto", "style", "page"} or "styles.css" in payload.protected_files:
+            raise HTTPException(422, "当前范围不允许更改背景图。")
+        spec = payload.spec.model_copy(deep=True)
+        if spec.workspace.background_image_id == payload.image_ids[0]:
+            raise HTTPException(422, "当前页面已经使用这张背景图片。")
+        spec.workspace.background_image_id = payload.image_ids[0]
+        return teaching_builder.StudioPatchPreview(
+            spec=spec, model_used="platform", scope="style", changed_files=[], assumptions=[], limitations=[],
+            summary="已更新工作台背景，页面内容保持原样。")
+    model = personal_api.resolve(local_models, user, payload.cloud, images)
+    preview = await teaching_builder.preview("patch", model, payload, images)
+    preview = teaching_builder.check_patch(preview, payload.requirements)
+    if preview.scope in {"page", "style"} and "styles.css" not in payload.protected_files:
+        return attach_background_image(preview, payload.prompt, payload.image_ids, base)
+    return preview
 
 
 @app.post("/api/agents/build-preview", response_model=AgentBuildPreview)

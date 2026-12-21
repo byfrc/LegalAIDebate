@@ -4,7 +4,8 @@ from PyInstaller.utils.hooks import collect_data_files, copy_metadata
 
 desktop = Path(SPECPATH)
 a = Analysis([str(desktop / "server.py")], pathex=[str(desktop.parent / "backend")],
-             datas=copy_metadata("keyring") + collect_data_files("pptx") + [(str(desktop.parent / "backend/app/law_titles.json"), "app")], hiddenimports=["uvicorn.loops.asyncio",
+             datas=copy_metadata("keyring") + copy_metadata("quickjs-ng") + collect_data_files("pptx") + [(str(desktop.parent / "backend/app/law_titles.json"), "app"),
+             (str(desktop.parent / "backend/app/teaching_assets"), "app/teaching_assets")], hiddenimports=["uvicorn.loops.asyncio",
              "uvicorn.protocols.http.h11_impl", "uvicorn.lifespan.on",
              "keyring.backends.macOS", "keyring.backends.macOS.api"], excludes=["pytest", "tkinter"])
 pyz = PYZ(a.pure)

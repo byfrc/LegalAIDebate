@@ -2,10 +2,21 @@
 from __future__ import annotations
 
 import re
-import shutil
-import subprocess
+
+try:
+    import quickjs
+except (ImportError, OSError):
+    quickjs = None
 
 from .agent_spec import WorkspacePage
+
+
+_SDK = re.compile(r"\bagentSDK\.(action|generate_text|retrieve_knowledge|save_record|list_records|delete_record|export_text)\s*\(")
+
+
+def bridge_script(script):
+    """Check SDK payloads and declared ids using the legacy bridge contract."""
+    return _SDK.sub("agentAction(", script)
 
 
 _CALL = re.compile(r"\b(?:window\.)?agentAction\s*\(\s*(['\"])([a-z][a-z0-9_]{0,39})\1\s*,\s*\{", re.S)
@@ -42,9 +53,13 @@ def _object_body(script: str, start: int) -> str | None:
 
 def workspace_contract_issues(page: WorkspacePage) -> list[str]:
     """Return safe issue codes; never include source or user input in diagnostics."""
-    script = page.script_js
+    script = bridge_script(page.script_js)
     kinds = {item.id: item.kind for item in page.capabilities or []}
     issues: list[str] = []
+    for call in _SDK.finditer(page.script_js):
+        literal = re.match(r"""\s*['"]([a-z][a-z0-9_]*)['"]""", page.script_js[call.end():])
+        if literal and call[1] != "action" and kinds.get(literal[1]) != call[1]:
+            issues.append("bridge.kind_mismatch")
     for match in _CALL.finditer(script):
         kind = kinds.get(match.group(2))
         required = _REQUIRED.get(kind)
@@ -110,39 +125,140 @@ def workspace_layout_issues(page: WorkspacePage, prompt: str) -> list[str]:
     return ["layout.mobile_min_width"]
 
 
+# Keep punctuation within a quoted CSS value or a comment out of structural
+# checks. Report offsets in the actual file, before any normalization.
+_CSS_TOKENS = re.compile(r"""\/\*[\s\S]*?(?:\*\/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\\.|[{}]""")
+_JS_NON_CODE = re.compile(r"""//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\])*\x60""")
+
+
+def css_issues(css: str) -> dict[str, int]:
+    stack = []
+    problems = {}
+    for m in _CSS_TOKENS.finditer(css):
+        token = m.group()
+        if token == r"\n":
+            problems.setdefault("css.literal_newline_escape", m.start())
+        elif token == "{":
+            stack.append(m.start())
+        elif token == "}":
+            if not stack:
+                problems.setdefault("css.unbalanced_braces", m.start())
+            else:
+                stack.pop()
+    if stack:
+        problems.setdefault("css.unbalanced_braces", stack[-1])
+    return problems
+
+
+def fix_css_newlines(css):
+    """Normalize only literal separators after a rule, never a quoted CSS value."""
+    def replace(match):
+        if match.group() == r"\n" and match.start() and css[match.start()-1] == "}":
+            return "\n"
+        return match.group()
+    return _CSS_TOKENS.sub(replace, css)
+
+
+def script_code(script):
+    return _JS_NON_CODE.sub(lambda match: " " * len(match.group()), script)
+
+
+def modal_offset(script):
+    code = script_code(script)
+    hit = re.search(r"(?<![\w$.])(?:window\.)?(?:alert|confirm|prompt)\s*\(", code)
+    return hit.start() if hit else None
+
+
 def workspace_source_issues(page: WorkspacePage, prompt: str) -> list[str]:
     """Check generated files and the minimum visible result surface."""
-    files = {item.path: item.content for item in page.files or []}
     html = page.entry_html
     issues = []
     if not re.search(r"<\w+", html):
         issues.append("html.missing_markup")
     needs_style = any(word in prompt for word in ("样式", "背景", "页眉", "布局", "颜色"))
-    css = files.get("styles.css", "")
+    css = page.styles_css
     if needs_style and not css.strip():
         issues.append("css.missing_stylesheet")
     elif css:
-        # A literal backslash-n is a common JSON escape mistake. In CSS it
-        # changes the selector/property token rather than starting a line.
-        if "\\n" in css:
-            issues.append("css.literal_newline_escape")
-        if css.count("{") != css.count("}"):
-            issues.append("css.unbalanced_braces")
+        issues.extend(css_issues(css))
     if any(item.kind == "generate_text" for item in page.capabilities or []):
         if not (re.search(r"<textarea\b", html, re.I)
                 or re.search(r"\bcontenteditable\s*=\s*['\"]?true", html, re.I)):
             issues.append("generate_text.missing_editable_result")
         if not re.search(r"\.(?:value|textContent|innerText)\s*=\s*\w+\.text\b", page.script_js):
             issues.append("generate_text.result_not_rendered")
-    script = files.get("script.js", "")
+    script = page.script_js
     if re.search(r"\bwindow\.agentAction\s*=", script):
         issues.append("script.overrides_platform_bridge")
-    if script and shutil.which("node"):
-        try:
-            result = subprocess.run(["node", "--check", "-"], input=script, text=True,
-                                    capture_output=True, timeout=3, check=False)
-            if result.returncode:
-                issues.append("script.syntax_error")
-        except (OSError, subprocess.TimeoutExpired):
-            pass
+    if modal_offset(script) is not None:
+        issues.append("script.modal")
+    try:
+        if script and script_syntax_error(script):
+            issues.append("script.syntax_error")
+    except ParserUnavailable:
+        issues.append("script.parser_unavailable")
     return issues
+
+
+class ParserUnavailable(RuntimeError):
+    """The checker did not produce a verdict. Never retry the model for this."""
+
+
+def script_syntax_error(script: str) -> tuple[int, int] | None:
+    """Compile only, discard bytecode. Return 1-based row and 0-based character offset."""
+    if quickjs is None or not hasattr(quickjs.Context, 'compile'):
+        raise ParserUnavailable
+    if '\0' in script:
+        prefix = script.split('\0', 1)[0]
+        return prefix.count('\n') + 1, len(prefix.rsplit('\n', 1)[-1])
+    try:
+        context = quickjs.Context()
+        context.set_max_stack_size(256 * 1024)
+        context.set_memory_limit(16 * 1024 * 1024)
+        context.compile(script)
+    except quickjs.JSException as exc:
+        # The exception can quote private source. Extract only the final location.
+        if not str(exc).startswith('SyntaxError:'):
+            raise ParserUnavailable from None
+        match = re.search(r'at <input>:(\d+):(\d+)\s*$', str(exc))
+        if not match:
+            return 0, 0
+        row, byte_column = map(int, match.groups())
+        lines = re.split(r'\r\n?|\n|\u2028|\u2029', script)
+        if not 1 <= row <= len(lines):
+            return 0, 0
+        prefix = lines[row - 1].encode('utf-8')[:max(0, byte_column - 1)]
+        return row, len(prefix.decode('utf-8', errors='ignore'))
+    except (MemoryError, RuntimeError, ValueError, OSError):
+        raise ParserUnavailable from None
+    return None
+
+
+def fix_script_newlines(script: str) -> str:
+    """Only attempt a correction at a parser-confirmed bad token.
+
+    JSON can leave a literal backslash-n between statements, or decode a
+    newline inside a JS string. Never do a global unescape of model code.
+    """
+    candidate = script
+    for _ in range(3):
+        location = script_syntax_error(candidate)
+        if not location:
+            return candidate
+        row, col = location
+        lines = candidate.split("\n")
+        if not 1 <= row <= len(lines):
+            break
+        line = lines[row - 1]
+        tail = line[col:]
+        if tail.startswith(r"\n"):
+            lines[row - 1] = line[:col] + "\n" + tail[2:]
+        elif (row < len(lines) and tail.startswith(("'", '"'))
+              and tail[0] not in tail[1:] and not tail.endswith("\\")
+              and tail[0] in lines[row]):
+            lines[row - 1:row + 1] = [line + r"\n" + lines[row]]
+        else:
+            break
+        candidate = "\n".join(lines)
+    # A partially repaired script must still fail the original validation.
+    return script if candidate == script or script_syntax_error(candidate) else candidate

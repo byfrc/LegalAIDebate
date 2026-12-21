@@ -126,6 +126,43 @@ class ImageAttachmentTests(ApiTestBase):
                                           json={"action_id": "search", "payload": {"query": "法律"},
                                                 "image_ids": [image_id]}).status_code, 422)
 
+    def test_unsaved_studio_background_is_bound_locally_and_kept_by_next_edit(self):
+        from app.providers import Completion
+        alice = {"Authorization": "Bearer " + self.register_and_login("background-owner")}
+        bob = {"Authorization": "Bearer " + self.register_and_login("background-other")}
+        upload = self.client.post("/api/images?purpose=agent", headers=alice,
+                                  files={"file": ("sample.png", picture(), "image/png")})
+        image_id = upload.json()["image_id"]
+        url = "/api/agents/teaching/patch"
+        body = {"spec": {"name": "工作台", "workspace": {"entry_html": "<main>内容</main>"}},
+                "prompt": "把图片作为背景", "image_ids": [image_id]}
+        self.assertEqual(self.client.post(url, headers=bob, json=body).status_code, 404)
+        for restriction in ({"scope":"rules"}, {"protected_files":["styles.css"]}):
+            self.assertEqual(self.client.post(url, headers=alice, json={**body, **restriction}).status_code, 422)
+        response = self.client.post(url, headers=alice, json=body)
+        self.assertEqual(response.status_code, 200, response.text)
+        spec = response.json()["spec"]
+        self.assertEqual(spec["workspace"]["background_image_id"], image_id)
+        self.assertEqual(response.json()["model_used"], "platform")
+        update = {"spec": spec, "prompt": "修改字号"}
+        reply = Completion(json.dumps({"rules": [{"selector": "main", "property": "font-size", "value": "17px"}],
+                                       "summary": "修改字号"}), "model")
+        with patch.object(settings, "model_provider", "ollama"), patch(
+                "app.teaching_builder.complete", new_callable=AsyncMock, return_value=reply) as call:
+            self.assertEqual(self.client.post(url, headers=bob, json=update).status_code, 422)
+            call.assert_not_awaited()
+            result = self.client.post(url, headers=alice, json=update)
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertEqual(result.json()["spec"]["workspace"]["background_image_id"], image_id)
+            self.assertNotIn(image_id, str(call.await_args.args[1]))
+        progress = {"entries":[{"request":"背景", "result":response.json()}], "cursor":0}
+        path = "/api/agents/teaching/progress"
+        self.assertEqual(self.client.post(path, headers=bob, json=progress).status_code, 422)
+        key = self.client.post(path, headers=alice, json=progress).json()["id"]
+        self.assertEqual(cleanup_images(settings.conversation_db_path, settings.image_dir, days=-1), 0)
+        self.assertEqual(self.client.delete(path+"/"+key+"?revision=1",headers=alice).status_code, 200)
+        self.assertEqual(cleanup_images(settings.conversation_db_path, settings.image_dir, days=-1), 1)
+
     def test_uploaded_background_survives_version_and_is_owner_scoped(self):
         alice = {"Authorization": f"Bearer {self.register_and_login('background-alice')}"}
         bob = {"Authorization": f"Bearer {self.register_and_login('background-bob')}"}

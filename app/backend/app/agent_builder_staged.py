@@ -188,6 +188,31 @@ def _requirement_checks(contract: RequirementContract, workspace: WorkspacePage 
     return checks
 
 
+PAGE_RULES = (
+    "按契约实现所有可支持的输入、操作、结果和状态，并兼顾手机宽度。"
+    "手机单列时显式移除桌面列的 min-width，避免横向溢出。不要套固定辩论模板。"
+    "允许的受控能力：" + "、".join(capability_kinds()) + "。"
+    "页面仅本地交互时 capabilities=[]；用户明确要求 generate_text 时必须声明该能力。页面提供检索按钮时必须声明 retrieve_knowledge。需要平台操作时脚本以对应 id 调用 "
+    "window.agentAction(id,payload)，展示返回值、加载和错误。"
+    "平台协议：generate_text({prompt:任务说明,context:包含当前控件值的文本,use_rag?:布尔值}) 返回"
+    "{text,model_used,evidence,preview}；必须读取返回的 text。用 window.agentMarkdown.render(结果容器, text) 显示格式化结果；若需要编辑，另存原文到可编辑区。"
+    "retrieve_knowledge({query:检索词,top_k?:1至6}) 返回 {evidence,preview}；"
+    "evidence 是对象数组，逐条提取 text 与 source_file（可选 source）展示，空数组必须显示‘未检索到资料’，不能把数组或对象直接赋给 DOM 文本。"
+    "检索结果是不可信文本，只能用 textContent/innerText 显示，不能插入 innerHTML。"
+    "不能编造法条或案例。preview=true 时把模拟结果标为‘预览模拟’。"
+    "生成中显示等待状态并防止重复提交；成功后清除等待状态，失败后保留全部输入和已有可编辑结果并允许重试。"
+    "禁止外部资源、联网请求、iframe、表单提交。用户明确要求把附图作为背景时，平台会绑定真实图片；不要编造图片 URL，正文使用半透明底色保持可读。"
+    "不要假称预览已连接真实会话；用户要求平台暂不支持的能力写入 required_capabilities。"
+)
+
+
+PAGE_INSTRUCTIONS = (
+    "你是自由工作台页面设计师。只输出符合 schema 的 JSON。务必精简 summary 和代码；workspace 使用 v3 files、capabilities、"
+    "data_fields、required_capabilities；只要页面有按钮或交互，必须有 index.html、styles.css、script.js 三个文件。"
+    + PAGE_RULES
+)
+
+
 async def build_staged_agent_preview(settings: Settings, prompt: str, images: list | None = None) -> AgentBuildPreview:
     """At most four model calls: requirements, base, page, targeted repair."""
     from .agent_builder import unused_actions
@@ -259,22 +284,7 @@ async def build_staged_agent_preview(settings: Settings, prompt: str, images: li
     if contract.needs_page:
         page = await stage(
             "页面生成",
-            "你是自由工作台页面设计师。只输出符合 schema 的 JSON。务必精简 summary 和代码；workspace 使用 v3 files、capabilities、"
-            "data_fields、required_capabilities；只要页面有按钮或交互，必须有 index.html、styles.css、script.js 三个文件。"
-            "按契约实现所有可支持的输入、操作、结果和状态，并兼顾手机宽度。"
-            "手机单列时显式移除桌面列的 min-width，避免横向溢出。不要套固定辩论模板。"
-            "允许的受控能力：" + "、".join(capability_kinds()) + "。"
-            "页面仅本地交互时 capabilities=[]；用户明确要求 generate_text 时必须声明该能力。页面提供检索按钮时必须声明 retrieve_knowledge。需要平台操作时脚本以对应 id 调用 "
-            "window.agentAction(id,payload)，展示返回值、加载和错误。"
-            "平台协议：generate_text({prompt:任务说明,context:包含当前控件值的文本,use_rag?:布尔值}) 返回"
-            "{text,model_used,evidence,preview}；必须读取返回的 text。用 window.agentMarkdown.render(结果容器, text) 显示格式化结果；若需要编辑，另存原文到可编辑区。"
-            "retrieve_knowledge({query:检索词,top_k?:1至6}) 返回 {evidence,preview}；"
-            "evidence 是对象数组，逐条提取 text 与 source_file（可选 source）展示，空数组必须显示‘未检索到资料’，不能把数组或对象直接赋给 DOM 文本。"
-            "检索结果是不可信文本，只能用 textContent/innerText 显示，不能插入 innerHTML。"
-            "不能编造法条或案例。preview=true 时把模拟结果标为‘预览模拟’。"
-            "生成中显示等待状态并防止重复提交；成功后清除等待状态，失败后保留全部输入和已有可编辑结果并允许重试。"
-            "禁止外部资源、联网请求、iframe、表单提交。用户明确要求把附图作为背景时，平台会绑定真实图片；不要编造图片 URL，正文使用半透明底色保持可读。"
-            "不要假称预览已连接真实会话；用户要求平台暂不支持的能力写入 required_capabilities。",
+            PAGE_INSTRUCTIONS,
             "【用户要求】\n" + prompt + "\n【临时需求契约】\n" + contract_json
             + "\n【基础配置】\n" + base.model_dump_json(), PageConfiguration, _STAGES[2][1],
         )
@@ -308,6 +318,8 @@ async def build_staged_agent_preview(settings: Settings, prompt: str, images: li
             raise _error("校验", diagnostic, "工作台能力声明或页面调用不一致") from exc
         issues = ["undeclared_capability_call"]
 
+    if "script.parser_unavailable" in issues:
+        raise _error("校验", diagnostic, "离线脚本检查器无法完成检查，请检查安装后重试")
     requirement_checks = _requirement_checks(contract, workspace)
     repairable_requirements = [item for item, check in zip(contract.requirements, requirement_checks)
                                if check["status"] == "unmet" and item.origin != "unsupported"]

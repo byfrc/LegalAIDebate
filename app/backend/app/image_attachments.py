@@ -123,6 +123,9 @@ def delete_image(db_path: Path, image_dir: Path, image_id: str, owner: str) -> b
 
 def image_is_referenced(conn: sqlite3.Connection, image_id: str) -> bool:
     """Saved versions and conversation snapshots can outlive an Agent."""
+    if conn.execute("""SELECT 1 FROM studio_progress, json_each(studio_progress.backgrounds)
+                       WHERE json_each.value = ? LIMIT 1""", (image_id,)).fetchone():
+        return True
     for table, column in (("agent_versions", "spec_json"), ("conversations", "agent_config_json")):
         if conn.execute(
             f"SELECT 1 FROM {table} WHERE json_extract({column}, '$.workspace.background_image_id') = ? LIMIT 1",

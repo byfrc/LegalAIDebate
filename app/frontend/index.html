@@ -2,14 +2,15 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <title>法学学习助手 v1.4.1 · 学习工作台</title>
+  <title>法学学习助手 v1.5.1 · 学习工作台</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="./workspace/ji-xiaobai-icon.png">
   <meta name="theme-color" content="#f7f8fb" />
-  <link rel="stylesheet" href="./styles.css?v=1.4.1" />
+  <link rel="stylesheet" href="./styles.css?v=1.5.1" />
   <link rel="stylesheet" href="./workspace/layout.css?v=settings-2">
   <link rel="stylesheet" href="./workspace/keys.css?v=settings-2">
   <link rel="stylesheet" href="./workspace/agent-share.css">
+  <link rel="stylesheet" href="./workspace/teaching.css?v=6">
   <link rel="stylesheet" href="./vendor/katex/katex.min.css"/>
 </head>
 <body>
@@ -231,7 +232,7 @@
   <dialog id="knowledgeDialog">
     <div class="dialog-head">
       <div>
-        <span class="eyebrow">LEGAL KNOWLEDGE BASE · v1.4.1</span>
+        <span class="eyebrow">LEGAL KNOWLEDGE BASE · v1.5.1</span>
         <h2 data-i18n="knowledge_title">知识库管理</h2>
       </div>
       <div class="dialog-head-actions">
@@ -285,25 +286,92 @@
         <div id="agentsList" class="agents-list"></div>
       </section>
       <section id="agentEditorPane" class="agent-editor-pane is-hidden">
+        <header id="studioBar" class="studio-only">
+          <button id="studioBack" type="button">‹ 我的助教</button>
+          <strong id="studioTitle">创建学习助手</strong>
+          <span id="studioState">未保存</span>
+          <button id="studioDraft" type="button" class="agent-secondary" disabled>保存草稿</button>
+          <button id="studioPublish" type="button" class="agent-primary" disabled>发布</button>
+        </header>
+        <nav id="studioTabs" class="studio-only" aria-label="制作与试用">
+          <button type="button" data-panel="create">制作对话</button>
+          <button type="button" data-panel="preview">工作台预览</button>
+          <button type="button" data-panel="trial">对话试用</button>
+          <button type="button" data-panel="progress">开发进度</button>
+          <button type="button" data-panel="settings">助手设置</button>
+          <button type="button" data-panel="history" id="studioHistoryTab">修改历史</button>
+          <span id="studioUndoBar">
+            <button type="button" id="studioUndo" title="撤销上次修改" aria-label="撤销" disabled>↶</button>
+            <button type="button" id="studioRedo" title="重做上次修改" aria-label="重做" disabled>↷</button>
+          </span>
+        </nav>
         <section id="agentBuilderPane" class="agent-builder-pane">
           <div class="agent-builder-heading"><b id="agentBuilderHeading">用一句话制作助教</b><span id="agentBuilderSteps">描述需求 → 试用页面 → 检查能力 → 保存版本</span></div>
-          <form id="agentBuilderForm" class="agent-builder-form">
-            <label id="agentBuildBaseLabel" class="is-hidden" for="agentBuildBaseVersion">基于哪个已保存版本修改？</label>
-            <select id="agentBuildBaseVersion" class="is-hidden" aria-label="修改起点版本"></select>
-            <label id="agentBuildPromptLabel" for="agentBuildPrompt">你希望这个助教怎样帮助你？</label>
-            <textarea id="agentBuildPrompt" maxlength="4000" rows="4" placeholder="例如：帮我精读判决书，先整理案情，再逐项核对争点和裁判理由。"></textarea>
-            <label class="image-add" for="agentImageInput">＋添加参考图片</label><input id="agentImageInput" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden><span class="image-drop-hint">也可拖入图片或粘贴截图</span><div class="image-attachments" id="agentImages"></div>
+          <section id="studioThread" class="studio-only">
+            <div class="studio-intro">
+              <img src="./workspace/ji-xiaobai-icon.png" alt="">
+              <h3>想做一个什么样的助手？</h3>
+              <p>说说你最近在学什么，或是哪一步卡住了。我们可以一起想办法，也可以直接做出第一版。</p>
+            </div>
+            <details id="studioIdeas" open><summary>从一个想法开始</summary>
+              <div class="studio-starters">
+                <button type="button">我在准备辩论赛，想做个助手</button>
+                <button type="button">我总是分不清相近的民法概念</button>
+                <button type="button">我想给学生批改案例题</button>
+              </div>
+              <details><summary>更多示例</summary>
             <div class="agent-builder-examples" aria-label="需求示例">
+              <button class="agent-secondary" type="button" data-example="debate-compare">试用双栏对比工作台</button>
+              <button class="agent-secondary" type="button" data-prompt="帮我做个案例题批改助教">案例题批改</button>
+              <button class="agent-secondary" type="button" data-prompt="帮我学会分析民法案例，先让我找争点，区分已知事实和推断，再提醒我还需要哪些材料。">民法案例分析</button>
+              <button class="agent-secondary" type="button" data-prompt="制作辩论对练工作台，左右输入双方辩词，中央设置辩题和轮数，二辩三辩可多轮输入，最后逐轮反馈。">多轮辩论</button>
+              <button class="agent-secondary" type="button" data-prompt="制作双栏观点对照工作台，比较双方的主张、依据、论证漏洞和可追问的问题。">观点对照</button>
               <button class="agent-secondary" type="button" data-prompt="制作一个民法反方质询教练，每轮只提出一个关键问题，等待我回答后指出论证漏洞，再给出追问，语言严谨克制。">反方质询教练</button>
               <button class="agent-secondary" type="button" data-prompt="制作一个法学辩论资料研究员，先询问辩题和法域，再梳理双方争议与论证链，区分事实和观点，不编造法条与案例，参考平台公共知识库。">辩题资料研究员</button>
               <button class="agent-secondary" type="button" data-prompt="制作一个模拟辩论裁判，先询问辩题和比赛规则，等双方完成发言后，从论证、证据、回应和表达四方面给出点评和改进建议。">模拟辩论裁判</button>
               <button class="agent-secondary" type="button" data-prompt="制作一个法学辩论备赛工作台：填写辩题和立场，调用模型生成立论稿，保存和查看草稿，检索专属资料，并将成稿导出为 Markdown。页面按钮使用已声明的受控操作；缺少的能力要列出来。">可保存的备赛工作台</button>
-              <button class="agent-secondary" type="button" data-example="debate-compare">试用双栏对比工作台</button>
+
             </div>
+              </details>
+            </details>
+            <div id="studioMessages" role="log" aria-label="制作对话"></div>
+          </section>
+          <form id="agentBuilderForm" class="agent-builder-form">
+            <div id="studioScopeBar" class="studio-only is-hidden">
+              <label>修改范围<select id="studioScope">
+                <option value="auto">自动判断</option><option value="style">只改外观</option>
+                <option value="layout">调整布局</option><option value="content">只改文案</option>
+                <option value="interaction">只改脚本</option><option value="rules">只改助教指令</option>
+                <option value="page">综合修改页面</option>
+              </select></label>
+              <details id="studioLocks"><summary>保护文件</summary>
+                <label><input type="checkbox" value="index.html">页面结构和文字</label>
+                <label><input type="checkbox" value="styles.css">样式</label>
+                <label><input type="checkbox" value="script.js">交互脚本和操作</label>
+              </details>
+              <small id="studioScopeHint"></small>
+            </div>
+            <label id="agentBuildBaseLabel" class="is-hidden" for="agentBuildBaseVersion">基于哪个已保存版本修改？</label>
+            <select id="agentBuildBaseVersion" class="is-hidden" aria-label="修改起点版本"></select>
+            <label id="agentBuildPromptLabel" for="agentBuildPrompt">你希望这个助教怎样帮助你？</label>
+            <textarea id="agentBuildPrompt" aria-describedby="teachingCount" rows="4" placeholder="例如：帮我精读判决书，先整理案情，再逐项核对争点和裁判理由。"></textarea>
+            <label id="repairChoice" class="studio-only">自动修复
+              <select id="studioBudget" aria-label="本次自动修复次数">
+                <option value="default">本机 3 次 · API 不追加</option>
+                <option value="0">不追加</option><option value="1">最多 1 次</option>
+                <option value="3">最多 3 次</option><option value="ask">每次询问</option>
+              </select>
+            </label>
+            <div id="teachingCount" role="status"></div>
+            <label class="image-add" for="agentImageInput">＋添加参考图片</label><input id="agentImageInput" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden><span class="image-drop-hint">也可拖入图片或粘贴截图</span><div class="image-attachments" id="agentImages"></div>
             <div id="agentBuildActions" class="agent-save-actions">
               <button id="generateAgentBtn" class="agent-primary" type="submit">生成配置预览</button>
+              <button id="studioDirect" type="button" class="agent-secondary studio-only">直接生成</button>
+              <button id="studioExplain" type="button" class="agent-secondary studio-only is-hidden">改用本地双栏页</button>
+              <button id="manualTeaching" type="button" class="agent-secondary">手动填写</button>
               <button id="cancelAgentBuildBtn" class="agent-secondary is-hidden" type="button">取消生成</button>
             </div>
+            <div id="teachingProgress" class="is-hidden" role="status"></div>
           </form>
           <p id="agentBuilderHint" class="agent-builder-hint">生成后可试用页面、检查可用操作和待扩展能力；采用并发布后，页面可在新会话调用已声明操作。</p>
           <p id="agentBuildStatus" class="agent-build-status" role="status" aria-live="polite"></p>
@@ -313,6 +381,77 @@
             <div id="agentBuildPreviewContent"></div>
             <button id="applyAgentBuildBtn" class="agent-primary" type="button">采用方案并继续编辑</button>
           </div>
+        </section>
+        <section id="studioRight" class="studio-only">
+          <button type="button" id="deliveryStatus" class="is-hidden" aria-live="polite"></button>
+          <section id="deliveryBoard" class="is-hidden" aria-label="开发进度"></section>
+          <div id="studioNotice" class="is-hidden" role="status"></div>
+          <section id="studioHistory" class="is-hidden">
+            <header><strong>修改历史</strong><button class="agent-primary" type="button" id="studioKeep">保存制作进度</button></header>
+            <p>保留最近 20 步。手动保存后可在本机继续编辑，包含修改要求、方案和页面，不含试用对话及试填内容。</p>
+            <div id="studioHistoryStatus" role="status"></div>
+            <div id="studioTimeline"></div>
+            <header><strong>本机已保存的进度</strong><button type="button" class="agent-secondary" id="studioRefresh">刷新</button></header>
+            <div id="studioSaved"></div>
+          </section>
+          <section id="studioPreview">
+            <div id="studioCanvas"></div>
+            <div id="studioEmpty">
+              <div class="studio-illustration" aria-hidden="true"><div></div><div></div><div></div></div>
+              <h3>在这里试用你的助手</h3>
+              <p>有了想法，就可以先看效果。需要对照材料、分轮练习时，可以加上工作台。</p>
+              <button type="button" id="studioStart" class="agent-secondary">描述我的想法</button>
+            </div>
+            <div id="studioSummary" class="is-hidden"></div>
+          </section>
+          <section id="studioTrial" class="is-hidden">
+            <header><strong>以学习者身份试用</strong><button type="button" id="trialClear">清空试用</button></header>
+            <small>发送后调用当前模型。试用不检索资料，不写入正式会话。重新生成会清空试用。</small>
+            <div id="trialLog" role="log" aria-label="试用消息"></div>
+            <p id="trialStatus" role="status"></p>
+            <form id="trialForm"><textarea id="trialInput" aria-label="试用消息" placeholder="先生成助手，再来这里对话" rows="2" required maxlength="4000"></textarea><button type="submit" class="agent-primary">发送</button></form>
+          </section>
+          <section id="studioSettings" class="is-hidden">
+            <div id="studioSetup"><h3>助手设置</h3><p>对话中确定的目标和使用方式会出现在这里。也可以直接手动填写。</p>
+              <button type="button" class="agent-secondary" id="studioManual">手动填写方案</button>
+            </div>
+            <section id="teachingCard" class="is-hidden">
+              <div class="teaching-row"><b>助手方案</b><span id="teachingOrigin"></span></div>
+              <details id="teachingOriginal"><summary>核对需求原文</summary><p></p></details>
+              <div id="teachingFields"></div>
+              <label>使用方式<select id="teachingMode">
+                <option value="chat">仅用对话</option>
+                <option value="case">案例分析工作台</option>
+                <option value="grading">答题批改工作台</option>
+                <option value="compare">双栏对照工作台</option>
+                <option value="explain">左侧输入，右侧讲解</option>
+                <option value="debate">辩论对练工作台</option>
+                <option value="custom">自定义教学工作台</option>
+              </select></label>
+              <small id="teachingModeHint"></small>
+              <fieldset id="teachingComponents" class="is-hidden">
+                <legend>工作台选项</legend>
+                <label id="roundsLabel">初始轮数<select id="teach-rounds"></select></label>
+                <label class="teaching-check"><input type="checkbox" id="teach-hints">分步提示</label>
+                <label class="teaching-check"><input type="checkbox" id="teach-search">资料检索</label>
+                <label class="teaching-check"><input type="checkbox" id="teach-records">保存与载入练习</label>
+                <label class="teaching-check"><input type="checkbox" id="teach-export">导出复盘文本</label>
+                <small>记录仅保存在当前会话。检索范围沿用助教的资料权限。</small>
+              </fieldset>
+              <label class="teaching-check"><input type="checkbox" id="teachingKnowledge">默认参考平台公共知识库</label>
+              <details id="teachingChecks"><summary></summary><div></div></details>
+              <div id="teachingLimits"></div>
+              <div class="agent-save-actions">
+                <button type="button" class="agent-primary" id="teachingBuild">生成预览</button>
+                <button type="button" class="agent-secondary" id="teachingAdd">补充要求</button>
+                <button type="button" class="agent-secondary is-hidden" id="teachingChat">改为纯对话</button>
+              </div>
+              <details id="teachingBase" class="is-hidden"><summary>查看已生成的助教指令</summary><p></p></details>
+            </section>
+            <details id="studioFinal"><summary>直接编辑助手配置</summary>
+              <p>这里的修改会用于试用和保存。重新生成时会根据上方方案重新填写。</p>
+            </details>
+          </section>
         </section>
         <form id="agentForm" class="agent-form">
           <input id="agentId" type="hidden">
@@ -380,7 +519,13 @@
   <script src="./vendor/katex/contrib/auto-render.min.js"></script>
   <script src="./personal.js?v=settings-2"></script>
   <script src="./keys.js?v=settings-2"></script>
-  <script src="./app.js?v=share-1"></script>
+  <script src="./workspace/studio-history.js?v=2"></script>
+  <script src="./workspace/sdk.js?v=1"></script>
+  <script src="./workspace/studio-check.js?v=3"></script>
+  <script src="./workspace/studio.js?v=4"></script>
+  <script src="./workspace/studio-progress.js?v=1"></script>
+  <script src="./workspace/teaching.js?v=8"></script>
+  <script src="./app.js?v=teaching-8"></script>
   <script src="./agent-share.js?v=1"></script>
 </body>
 </html>

@@ -1,0 +1,32 @@
+<<<FILE manifest.json>>>
+{"capabilities":[{"id":"explain","kind":"generate_text","label":"讲解"}],"summary":"民法概念讲解"}
+<<<END>>>
+<<<FILE index.html>>>
+<main><section><label>民法概念<input id="term"></label>
+<button id="explain">讲解</button><p id="notice"></p></section>
+<label>法条及详细讲解<textarea id="result"></textarea></label></main>
+<<<END>>>
+<<<FILE styles.css>>>
+main { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,2fr); gap:12px }
+textarea, input {display:block; width:100%}
+@media (max-width:640px){main{grid-template-columns: minmax(0,1fr)}}
+<<<END>>>
+<<<FILE script.js>>>
+const button = document.getElementById('explain');
+const notice = document.getElementById('notice');
+button.onclick = async () => {
+  const term = document.getElementById("term").value.trim();
+  if (!term || button.disabled) return;
+  button.disabled = true;
+  notice.textContent = "讲解中";
+  try {
+    const r = await window.agentAction("explain",{prompt:"讲解民法概念并列明法条",context:term});
+    document.getElementById("result").value = r.text;
+    notice.textContent = r.preview ? "预览模拟" : "生成完成";
+  } catch {
+    notice.textContent = "请重试";
+  } finally {
+    button.disabled = false;
+  }
+};
+<<<END>>>

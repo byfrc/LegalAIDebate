@@ -7,5 +7,11 @@
   {"id":"add_topic","kind":"modify","base_case":"two_column","prompt":"继续增加一个‘输入辩题’的功能；分析时把辩题和正反方辩词一起提交。","checks":["新增辩题输入","请求含辩题和双方辩词","旧功能仍可用"]},
   {"id":"reference_workbench","kind":"new","prompt_file":"legal_debate_workbench_prompt.md","checks":["左右布局","辩题角色阶段可选","生成请求含当前输入","结果可编辑","失败可重试"]},
   {"id":"user_workbench_2026_11_19","kind":"new","prompt_file":"legal_debate_workbench_user_prompt.md","checks":["蓝色页眉与浅色背景","桌面左设置右宽编辑区","手机单列无横向溢出","辩题角色阶段当前值传入 generate_text","模型结果可编辑","加载与失败重试","预览模拟标记","资料检索仅用 retrieve_knowledge","无固定辩论模板"]},
-  {"id":"simple_workbench","kind":"new","prompt_file":"legal_debate_workbench_simple_prompt.md","checks":["辩题角色阶段可输入","调用 generate_text 并传入当前值","返回 text 可编辑","加载与失败重试","桌面两栏与手机单列"]}
+  {"id":"simple_workbench","kind":"new","prompt_file":"legal_debate_workbench_simple_prompt.md","checks":["辩题角色阶段可输入","调用 generate_text 并传入当前值","返回 text 可编辑","加载与失败重试","桌面两栏与手机单列"]},
+  {"id":"grading_short","kind":"new","prompt":"帮我做个案例题批改助教","checks":["先作答","针对答案反馈","支持补答"]},
+  {"id":"grading_detail","kind":"new","prompt":"提供一个案例题批改工作台，按给定评分标准逐项点评，先提示，补答后展示参考分析。","checks":["先作答","针对答案反馈","支持补答"]},
+  {"id":"civil_short","kind":"new","prompt":"帮我学会分析民法案例","checks":["等待学生回答","区分事实和推断","指出资料缺口"]},
+  {"id":"civil_detail","kind":"new","prompt":"仅用对话陪我分析民法案例，先让我找争点，分开事实和推断，缺少材料时指出缺口。","checks":["等待学生回答","区分事实和推断","指出资料缺口"]},
+  {"id":"debate_short","kind":"new","prompt":"陪我练法学辩论","checks":["逐轮反馈"]},
+  {"id":"debate_detail","kind":"new","prompt":"制作辩论对练工作台，左右输入双方辩词，中央设置辩题和轮数，二辩三辩可多轮输入，最后逐轮反馈。","checks":["双方输入","轮数生效","逐轮反馈"]}
 ]

@@ -1,0 +1,58 @@
+<<<FILE manifest.json>>>
+{"capabilities":[],"summary":"按日期整理案件事件"}
+<<<END>>>
+<<<FILE index.html>>>
+<main><h1>案件时间轴</h1>
+<label>事件日期<input id="date" type="date"></label>
+<label>事件内容<input id="event"></label>
+<button id="save">新增事件</button><ol id="timeline"></ol></main>
+<<<END>>>
+<<<FILE styles.css>>>
+main { display: grid; gap: 10px; }
+label { display: grid; }
+li { overflow-wrap: anywhere; }
+<<<END>>>
+<<<FILE script.js>>>
+const field = id => document.getElementById(id);
+const events = [];
+let editing = null;
+function render() {
+  field('timeline').replaceChildren();
+  events.sort((a,b) => a.date.localeCompare(b.date));
+  for (const item of events) {
+    const row = document.createElement("li");
+    row.textContent = item.date + " " + item.name;
+    for (const action of ['编辑','删除']) {
+      const button = document.createElement("button");
+      button.textContent = action;
+      button.onclick = () => {
+        if(action === '编辑') {
+          editing = item;
+          field('date').value = item.date;
+          field('event').value = item.name;
+          field('save').textContent = '保存修改';
+        } else {
+          events.splice(events.indexOf(item), 1);
+          if (editing === item) clearForm();
+          render();
+        }
+      };
+      row.append(button);
+    }
+    field('timeline').append(row);
+  }
+}
+function clearForm() {
+  editing = null;
+  field('date').value = field('event').value = '';
+  field('save').textContent = '新增事件';
+}
+field('save').onclick = () => {
+  const date = field('date').value, name = field('event').value.trim();
+  if (!date || !name) return;
+  if (editing) Object.assign(editing, {date,name});
+  else events.push({date,name});
+  clearForm();
+  render();
+};
+<<<END>>>

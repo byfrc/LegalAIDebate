@@ -1,0 +1,16 @@
+<section class="grid">
+  <article class="panel">
+    <label for="problem">@@problem@@</label>
+    <textarea id="problem" maxlength="2600" rows="9" placeholder="粘贴已脱敏的材料和问题，或选择上方模拟题。"></textarea>
+    <label for="rubric">反馈标准 · 可修改</label>
+    <textarea id="rubric" maxlength="700" rows="4">@@feedback@@</textarea>
+  </article>
+  <article class="panel">
+    <div class="row"><label for="answer">@@answer@@</label><span id="round">首次练习</span></div>
+    @@if case@@
+    <label for="issues">争议焦点</label><textarea id="issues" maxlength="320" rows="2" placeholder="先列出需要回答的问题"></textarea>
+    <label for="facts">事实与推断</label><textarea id="facts" maxlength="500" rows="3" placeholder="哪些有材料支持？哪些还需核实？"></textarea>
+    @@end@@
+    <textarea id="answer" maxlength="2000" rows="6" placeholder="写下你的判断、依据和推理。"></textarea>
+  </article>
+</section>

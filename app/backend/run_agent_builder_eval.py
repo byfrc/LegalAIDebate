@@ -9,6 +9,7 @@ import argparse
 import asyncio
 import json
 import os
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -32,9 +33,35 @@ async def main(case_id: str) -> None:
         prompt = sample.split("```text\n", 1)[1].split("\n```", 1)[0]
     settings = Settings()
     settings.model_provider = "ollama"
-    settings.ollama_model = "gemma4:12b"
+    settings.ollama_model = args.model
     settings.ollama_num_ctx = 16384
     settings.agent_build_debug_dir = ""
+    if args.teaching and case["kind"] == "new":
+        from app import teaching_builder as tb
+        from fastapi import HTTPException
+        stages = {}
+        result = {"case": case_id, "model": args.model, "stages_ms": stages}
+        async def run(stage, body):
+            started = time.monotonic()
+            try:
+                return await tb.preview(stage, settings, body, [])
+            finally:
+                stages[stage] = round(1000 * (time.monotonic() - started))
+        with patch.object(tb, "complete", wraps=tb.complete) as calls:
+            try:
+                plan = (await run("plan", tb.PlanRequest(prompt=prompt))).plan
+                result["mode"] = plan.mode
+                body = tb.BuildRequest(plan=plan, prompt=prompt)
+                preview = await run("base", body)
+                if plan.mode != "chat":
+                    preview = await run("page", body)
+                unmet = sum(c.status == "unmet" for c in preview.requirement_checks)
+                result.update(status="partial" if unmet else "preview", unmet=unmet)
+            except HTTPException as exc:
+                result.update(status="failed", reason=exc.detail["code"], diagnostic=exc.detail["diagnostic"])
+            result["calls"] = calls.await_count
+        print(json.dumps(result, ensure_ascii=False))
+        return
     OUTPUT.mkdir(parents=True, exist_ok=True)
     try:
         if case["kind"] == "modify":
@@ -85,6 +112,8 @@ async def main(case_id: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("case_id")
+    parser.add_argument("--model", default="gemma4:12b")
+    parser.add_argument("--teaching", action="store_true", help="Run new teaching stages and report metadata only")
     parser.add_argument("--trace-stages", action="store_true", help="Save private stage outputs to ignored local directory")
     args = parser.parse_args()
     asyncio.run(main(args.case_id))

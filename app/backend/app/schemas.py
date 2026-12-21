@@ -281,6 +281,26 @@ class AgentRequirementCheck(BaseModel):
     evidence: str = Field(min_length=1, max_length=300)
 
 
+StudioScope = Literal["auto", "style", "layout", "content", "interaction", "rules", "page"]
+StudioFile = Literal["index.html", "styles.css", "script.js"]
+StudioProbeIssue = Literal["blank", "duplicate", "result", "retain", "order", "edit", "remove", "script", "control", "style", "overflow", "empty"]
+
+
+class StudioPatchRequest(AgentBuildRequest):
+    repair_round: int | None = Field(default=None, ge=0, le=3)
+    spec: AgentSpec
+    scope: StudioScope = "auto"
+    protected_files: list[StudioFile] = Field(default_factory=list, max_length=3)
+    repair_issue: StudioProbeIssue | None = None
+
+
+class StudioPatchPreview(AgentBuildPreview):
+    changed_files: list[StudioFile]
+    scope: StudioScope = "page"
+    repaired: bool = False
+    checks: list[str] = Field(default_factory=list)
+
+
 class AgentRefineRequest(AgentBuildRequest):
     base_version_id: str = Field(min_length=1, max_length=80)
     expected_revision: int = Field(ge=1)

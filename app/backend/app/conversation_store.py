@@ -468,6 +468,11 @@ def init_db(db_path: Path, legacy_owner_username: str = "admin") -> bool:
         from .image_attachments import init_attachments
         init_attachments(conn)
         # Additive metadata, like attachments. Keep existing v8 databases readable.
+        conn.execute("""CREATE TABLE IF NOT EXISTS studio_progress (
+            id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+            subject TEXT NOT NULL, title TEXT NOT NULL, revision INTEGER NOT NULL,
+            updated_at TEXT NOT NULL, snapshots TEXT NOT NULL, backgrounds TEXT NOT NULL
+        )""")
         conn.execute("""CREATE TABLE IF NOT EXISTS agent_imports (
             agent_id TEXT PRIMARY KEY REFERENCES agents(agent_id) ON DELETE CASCADE,
             owner_username TEXT NOT NULL, subject TEXT NOT NULL,

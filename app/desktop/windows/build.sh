@@ -19,6 +19,8 @@ with zipfile.ZipFile('cache/python-3.11.9-embed-amd64.zip') as archive:
     archive.extractall(rt)
 (rt/'python311._pth').write_text('python311.zip\n.\nLib/site-packages\n../service\nimport site\n')
 deps=rt/'Lib/site-packages'
+if not list(Path('wheels').glob('quickjs_ng-0.18.0.2-*-win_amd64.whl')):
+    sys.exit('缺少工作台离线检查器，请按 python-requirements.lock 准备 quickjs-ng Windows x64 wheel')
 for wheel in Path('wheels').glob('*.whl'):
     with zipfile.ZipFile(wheel) as archive:
         for member in archive.infolist():
@@ -65,6 +67,6 @@ cat /etc/ssl/cert.pem > "$work/cache/code-signing-roots.pem"
 openssl x509 -inform DER -in "$cert" >> "$work/cache/code-signing-roots.pem"
 osslsigncode verify -CAfile "$work/cache/code-signing-roots.pem" -in "$asset" > "$work/cache/ollama-signature.log"
 # Publish a complete installer atomically, including same-version repair builds.
-out="$root/dist/windows/LegalAIDebate-v1.4.1-windows-x64-setup.exe"
+out="$root/dist/windows/LegalAIDebate-v1.5.1-windows-x64-setup.exe"
 makensis -V2 "-DOUTPUT_FILE=$out.partial" -NOCD "$src/installer.nsi"
 mv -f "$out.partial" "$out"

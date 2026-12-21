@@ -1,6 +1,13 @@
 # LegalAIDebate 开发交接
 
-当前桌面版为 [v1.4.1](https://github.com/byfrc/LegalAIDebate/releases/tag/v1.4.1)。沿用 SQLite v8，无法直接读取早期试验版 SQLite v9。升级前请先备份业务数据。
+当前桌面版为 [v1.5.1](https://github.com/byfrc/LegalAIDebate/releases/tag/v1.5.1)。沿用 SQLite v8，无法直接读取早期试验版 SQLite v9。升级前请先备份业务数据。
+
+## v1.5.1 教学助手制作工作台
+
+- 生成器支持按文件诊断和局部修复。自定义页面通过 quickjs-ng 离线编译检查，SDK 沿用原有沙箱和能力鉴权。预览模拟平台操作，对话试用会调用所选模型。
+- 「开发进度」支持逐项核对和部分试用。「修改历史」支持撤销、重做和保存制作进度。制作记录独立于助教版本与分享包。
+- 本机 Ollama 默认最多追加三次修复。个人 API 默认不追加，费用和发送范围见 [个人 API 使用说明](PERSONAL_API.md)。
+- 回归测试见 `app/backend/tests` 和 `app/desktop/tests`。安装 Chrome 和 Playwright 后，从 `app/backend` 运行 `python tests/teaching_browser.py` 可验证页面操作、修复次数、保存恢复与 SDK。自动检查仅覆盖已识别的交互，复杂业务规则和视觉效果仍需人工核对。
 
 ## v1.4.1 离线分享、个人 API 和计小白图标
 
