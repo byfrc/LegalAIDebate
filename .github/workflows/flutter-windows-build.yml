@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 40
     env:
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
@@ -35,6 +35,10 @@ jobs:
           $crt = Get-Item "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" | Sort-Object FullName -Descending | Select-Object -First 1
           if (!$crt) { throw "MSVC runtime not found" }
           Copy-Item "$crt\*.dll" dist/m3/windows/build/windows/x64/runner/Release/ -Force
+          $out = 'dist/m3/windows/build/windows/x64/runner/Release'
+          foreach ($item in 'legalai_lab.exe','data/app.so','flutter_windows.dll','vcruntime140.dll','msvcp140.dll') {
+            if (!(Test-Path "$out/$item")) { throw "Missing Windows release file: $item" }
+          }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: flutter-windows-x64
