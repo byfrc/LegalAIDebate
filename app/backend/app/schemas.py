@@ -13,6 +13,7 @@ AgentMode = Literal["study", "qa", "learning_path", "quiz", "coach", "custom"]
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant", "system"]
     content: str = Field(max_length=16000)
+    document_ids: list[str] = Field(default_factory=list, max_length=4)
     image_ids: list[str] = Field(default_factory=list, max_length=4)
 
 
@@ -26,6 +27,7 @@ class CloudChoice(BaseModel):
     handle: str = Field(min_length=32, max_length=80)
     confirmed: Literal[True]
     images: bool = False
+    documents: bool = False
     history: bool = False
     evidence: bool = False
 
@@ -44,6 +46,10 @@ class ChatRequest(BaseModel):
     
     use_rag: bool = True
     use_law_library: bool = True
+    # Clients with a visible network switch opt in. Legacy callers stay local.
+    use_web_search: bool = False
+    stream_progress: bool = False
+    stream_preview: bool = False
     top_k: int = Field(default=3, ge=0, le=6)
     temperature: float = Field(default=0.35, ge=0, le=1.5)
     max_tokens: int = Field(default=8192, ge=64, le=12288)
@@ -57,10 +63,11 @@ class Evidence(BaseModel):
     text: str
     location: str | None = None
     document_type: str | None = None
-    knowledge_scope: Literal["public", "agent", "library"] | None = None
+    knowledge_scope: Literal["public", "agent", "library", "web"] | None = None
     jurisdiction: str | None = None
     source: str | None = None
     effective_date: str | None = None
+    retrieved_at: str | None = None
 
 
 class ChatResponse(BaseModel):
@@ -198,6 +205,7 @@ class StoredMessage(BaseModel):
     conversation_id: str
     role: Literal["user", "assistant"]
     content: str
+    documents: list[dict[str, Any]] = Field(default_factory=list)
     images: list[dict[str, Any]] = Field(default_factory=list)
     evidence: list[dict[str, Any]] = Field(default_factory=list)
     model_used: str | None = None
@@ -209,6 +217,9 @@ class ConversationDetail(ConversationSummary):
 
 
 class WorkspaceActionRequest(BaseModel):
+    use_rag: bool = True
+    use_law_library: bool = True
+    top_k: int = Field(default=6, ge=0, le=6)
     cloud: CloudChoice | None = None
     model_config = ConfigDict(extra="forbid")
     action_id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
@@ -237,6 +248,10 @@ class AgentBuildRequest(BaseModel):
     @classmethod
     def strip_prompt(cls, value):
         return value.strip() if isinstance(value, str) else value
+
+
+class StudioRefineRequest(AgentBuildRequest):
+    spec: AgentSpec
 
 
 class AgentBuildOutput(BaseModel):

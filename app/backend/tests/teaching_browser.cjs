@@ -90,6 +90,13 @@ async function run(browser) {
   assert.equal(await rows.count(), 1);
   await repair("runtime.script", 3);
   await field("term").fill("意思表示");
+  // Chrome can hit the parent iframe until the replacement preview is painted.
+  // Verify pointer delivery in the child before sending the single real click.
+  for (let i = 0; i < 10; i++) {
+    await field("explain").hover({position:{x:8 + i % 2, y:8}});
+    if (await field("explain").evaluate(button => button.matches(":hover"))) break;
+  }
+  assert.ok(await field("explain").evaluate(button => button.matches(":hover")));
   await field("explain").click();
   await frame.getByText("预览模拟", {exact:true}).waitFor();
   assert.match(await field("result").inputValue(), /预览示例/);

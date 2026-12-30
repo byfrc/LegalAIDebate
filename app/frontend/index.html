@@ -7,7 +7,7 @@
   <link rel="icon" href="./workspace/ji-xiaobai-icon.png">
   <meta name="theme-color" content="#f7f8fb" />
   <link rel="stylesheet" href="./styles.css?v=1.5.1" />
-  <link rel="stylesheet" href="./workspace/layout.css?v=settings-2">
+  <link rel="stylesheet" href="./workspace/layout.css?v=attachments-1">
   <link rel="stylesheet" href="./workspace/keys.css?v=settings-2">
   <link rel="stylesheet" href="./workspace/agent-share.css">
   <link rel="stylesheet" href="./workspace/teaching.css?v=6">
@@ -126,24 +126,29 @@
         <form class="entrybox" id="chatComposer">
           <div class="image-attachments" id="chatImages"></div>
           <div class="compose-row">
-            <button type="button" id="attach" class="icon-btn" aria-label="添加图片" title="添加图片"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-plus"></use></svg></button>
+            <button type="button" id="attach" class="icon-btn" aria-label="添加图片或文件" title="添加图片或文件"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-plus"></use></svg></button>
             <textarea id="userInput" rows="1" aria-label="法学问题" placeholder="提出问题，或粘贴法条、案例与文稿…"></textarea>
             <button class="send" type="submit" id="sendBtn" aria-label="发送消息" title="发送消息" disabled><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-arrow-up"></use></svg></button>
             <button class="send" type="button" id="stopReply" aria-label="停止生成" title="停止生成" hidden></button>
           </div>
-          <input type="file" id="chatImageInput" accept="image/png,image/jpeg,image/webp" multiple hidden>
+          <input type="file" id="chatImageInput" accept="image/png,image/jpeg,image/webp,.txt,.md,.csv,.pdf,.docx,.pptx,.xlsx" multiple hidden>
           <p id="chatImageStatus" class="image-upload-status" role="status"></p>
         </form>
         <div class="dock-line"><div class="footer-tools">
           <span class="mode-label"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-book-open"></use></svg><span id="modeHeading">法学学习</span></span>
           <button type="button" id="exitAgentBtn" class="meta-btn is-hidden" data-i18n="exit_agent">退出当前助教</button>
           <button type="button" id="moreTasks" class="meta-btn" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-layout-grid"></use></svg><span data-i18n="more_tasks">更多任务</span></button>
+          <label class="meta-btn" title="自动将本轮问题的前 240 字以内发给 Exa 搜索。涉及隐私请先关闭。"><input type="checkbox" id="useWebSearch" checked>联网搜索</label>
           <span class="footer-divider"></span>
           <button type="button" class="meta-btn" id="modelInfo" title="模型与对话设置"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-laptop"></use></svg><span id="modelName">本地模型</span></button>
         </div><span class="keys" data-i18n="enter_send">Enter 发送</span></div>
       </footer>
     </main>
   </div>
+  <dialog class="work-dialog" id="citationDialog" aria-labelledby="citationHeading">
+    <div class="wd-head"><h2 id="citationHeading">引用原文</h2><form method="dialog"><button class="icon-btn" aria-label="关闭引用">×</button></form></div>
+    <div id="citationContent"></div>
+  </dialog>
   <dialog class="work-dialog" id="historySearch" aria-labelledby="searchHeading">
     <div class="wd-head"><h2 id="searchHeading">搜索会话</h2><form method="dialog"><button class="icon-btn" aria-label="关闭"><svg class="ic" aria-hidden="true"><use href="./workspace/icons.svg#i-x"></use></svg></button></form></div>
     <input type="search" id="historyQuery" class="search-input" placeholder="输入会话名称…" aria-label="会话名称">
@@ -245,7 +250,7 @@
         <strong id="libraryHeading" data-i18n="library_heading">中国法律与案例</strong>
         <label><input type="checkbox" id="libraryOnline"><span data-i18n="library_online">允许联网获取</span></label>
       </div>
-      <p data-i18n="library_about">启用检索后，对话会自动查找相关资料。联网只请求命中的公开文件，关闭后仅使用缓存。</p>
+      <p data-i18n="library_about">启用检索后，对话会自动查找相关资料。联网只请求命中的公开文件，关闭下载后仍可查阅内置案例和缓存文档。</p>
       <form id="libraryForm" class="library-row">
         <input type="search" id="libraryQuery" required maxlength="300" placeholder="民法典第577条、指导案例1号或公报案名" aria-label="查找法律或案例">
         <button type="submit" data-i18n="library_search">查原文</button>
@@ -521,11 +526,12 @@
   <script src="./keys.js?v=settings-2"></script>
   <script src="./workspace/studio-history.js?v=2"></script>
   <script src="./workspace/sdk.js?v=1"></script>
+  <script src="./workspace/runtime.js?v=1"></script>
   <script src="./workspace/studio-check.js?v=3"></script>
-  <script src="./workspace/studio.js?v=4"></script>
+  <script src="./workspace/studio.js?v=5"></script>
   <script src="./workspace/studio-progress.js?v=1"></script>
   <script src="./workspace/teaching.js?v=8"></script>
-  <script src="./app.js?v=teaching-8"></script>
+  <script src="./app.js?v=attachments-1"></script>
   <script src="./agent-share.js?v=1"></script>
 </body>
 </html>

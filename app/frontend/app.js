@@ -32,12 +32,15 @@ const agentEditor = {
 const agentBuilder = { preview: null, controller: null, request: 0, baseVersions: [] };
 const imageDrafts = { chat: new Map(), agent: [] };
 
-async function uploadImage(file, purpose) {
+const isChatDocument = file => /\.(pdf|docx|xlsx|pptx|txt|md|csv)$/i.test(file.name);
+const discardAttachment = item => apiFetch(`/${item.document ? 'documents' : 'images'}/${item.id}`, {method:"DELETE"}).catch(() => {});
+
+async function uploadImage(file, purpose, documentChat = null) {
   const form = new FormData();
   form.append("file", file);
-  const response = await apiFetch(`/images?purpose=${purpose}`, { method: "POST", body: form });
+  const response = await apiFetch(documentChat ? `/conversations/${encodeURIComponent(documentChat)}/documents` : `/images?purpose=${purpose}`, { method: "POST", body: form });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.detail || "图片上传失败。");
+  if (!response.ok) throw new Error(data.detail || "附件上传失败。");
   return data;
 }
 
@@ -56,13 +59,19 @@ function renderImageDrafts(kind) {
   if (kind === "chat") updateComposer();
   draftImages(kind).forEach((item, index) => {
     const row = document.createElement("div"); row.className = "image-attachment";
-    const image = document.createElement("img"); image.src = item.url; image.alt = item.file.name;
+    const image = document.createElement(item.document ? "strong" : "img");
+    if (item.document) {
+      image.textContent = item.file.name.split(".").pop().toUpperCase();
+      image.className = "file-extension";
+    } else { image.src = item.url; image.alt = item.file.name; }
     const label = document.createElement("span"); label.textContent = item.error || (item.pending ? "上传中…" : item.file.name);
     const remove = document.createElement("button"); remove.type = "button"; remove.textContent = "×";
     remove.disabled = kind === "chat" && state.pendingReply?.chat.id === state.active;
-    remove.setAttribute("aria-label", "移除图片");
-    remove.onclick = () => { if (item.id) apiFetch(`/images/${item.id}`, {method:"DELETE"}).catch(() => {});
+    row.title = item.error || item.file.name;
+    remove.setAttribute("aria-label", item.document ? "移除文件" : "移除图片");
+    remove.onclick = () => { if (item.id) discardAttachment(item);
       URL.revokeObjectURL(item.url); draftImages(kind).splice(index, 1); renderImageDrafts(kind);
+      if (kind === "chat") $("#chatImageStatus").textContent = "";
       if (kind === "agent") teaching.imagesChanged(); };
     row.append(image, label, remove); target.append(row);
   });
@@ -77,21 +86,30 @@ async function addImageFiles(kind, files) {
   else if (kind === "agent") { agentBuilder.preview = null; $("#agentBuildPreview")?.classList.add("is-hidden"); }
   const status = $(kind === "agent" ? "#agentBuildStatus" : "#chatImageStatus");
   const incoming = [...files];
-  const accepted = incoming.filter((file) => ["image/jpeg", "image/png", "image/webp"].includes(file.type));
+  const accepted = incoming.filter((file) => (kind === "chat" && isChatDocument(file)) || ["image/jpeg", "image/png", "image/webp"].includes(file.type));
   const ignored = accepted.length !== incoming.length;
-  if (ignored) status.textContent = "仅支持 JPEG、PNG、WebP 图片。";
+  if (ignored) status.textContent = kind === "chat" ? "支持 PDF、DOCX、XLSX、PPTX、TXT、MD、CSV 和 JPEG、PNG、WebP 图片。" : "仅支持 JPEG、PNG、WebP 图片。";
   if (!accepted.length) return;
   if (accepted.length > 4 - draft.length) {
-    status.textContent = "每轮最多添加 4 张图片。";
+    status.textContent = "每轮最多添加 4 个附件。";
     return;
   }
-  for (const source of accepted) {
+  const batch = accepted.map(source => {
     const file = source.name ? source : new File([source], `粘贴图片-${Date.now()}.${source.type.split("/")[1] === "jpeg" ? "jpg" : source.type.split("/")[1]}`, { type: source.type });
-    const item = { file, url: URL.createObjectURL(file), pending: true, id: null, error: "" };
-    draft.push(item); renderImageDrafts(kind);
-    try { item.id = (await uploadImage(file, kind === "agent" ? "agent" : "chat")).image_id;
+    const document = kind === "chat" && isChatDocument(file);
+    return { file, document, url: document ? "" : URL.createObjectURL(file), pending: true, id: null, error: "" };
+  });
+  draft.push(...batch);
+  renderImageDrafts(kind);
+  for (const item of batch) {
+    if (!draft.includes(item)) continue;
+    try {
+      if (item.file.size > 8388608) throw new Error("每个附件最大 8 MB。");
+      const meta = await uploadImage(item.file, kind, item.document ? targetChatId : null);
+      item.id = item.document ? meta.document_id : meta.image_id;
+      if (item.document) item.meta = meta;
       if (!draft.includes(item) || (kind === "chat" && getChat()?.id !== targetChatId)) {
-        apiFetch(`/images/${item.id}`, {method:"DELETE"}).catch(() => {});
+        discardAttachment(item);
         const index = draft.indexOf(item);
         if (index >= 0) draft.splice(index, 1);
         URL.revokeObjectURL(item.url);
@@ -102,9 +120,9 @@ async function addImageFiles(kind, files) {
   }
   if (kind === "agent" || getChat()?.id === targetChatId) {
     if (kind === "agent" && !$("#agentId").value) teaching.update();
-    const failed = draft.filter((item) => item.error).length;
-    status.textContent = failed ? `${failed} 张图片上传失败，请移除后重试。`
-      : ignored ? `已添加 ${draft.length} 张图片；其他格式未上传。` : `已添加 ${draft.length} 张图片。`;
+    const failed = draft.find(item => item.error);
+    status.textContent = failed ? `${failed.error} 请移除后重试。`
+      : ignored ? `已添加 ${draft.length} 个附件；其他格式未上传。` : `已添加 ${draft.length} 个附件。`;
   }
 }
 
@@ -118,7 +136,7 @@ const LANGUAGE_TEXT = {
     tab_qa: "辩题研究", tab_plan: "备赛方案", tab_quiz: "辩论质询", tab_coach: "模拟对手",
     exit_agent: "退出当前助教", more_tasks: "更多任务", task_hint: "选择任务后，示例会添加到输入框。编辑后再发送。",
     library_heading: "中国法律与案例", library_online: "允许联网获取", library_search: "查原文", library_clear: "清除缓存",
-    library_about: "启用检索后，对话会自动查找相关资料。联网只请求命中的公开文件，关闭后仅使用缓存。",
+    library_about: "启用检索后，对话会自动查找相关资料。联网只请求命中的公开文件，关闭下载后仍可查阅内置案例和缓存文档。",
     library_source: "Chinese Law Dataset · 第三方整理，引用前请到国家法律法规数据库或最高人民法院官网核实。",
     knowledge_title: "知识库管理", select_material: "选择法学资料",
     upload_desc: "支持 TXT、MD、CSV、PDF、PPT、PPTX，单个文件不超过 30 MB。上传前请隐去个人信息。",
@@ -127,7 +145,7 @@ const LANGUAGE_TEXT = {
     kb_files: "知识库文件", kb_chunks: "可检索片段", learning_agent: "法学助教",
     current_session: "当前会话", rag_sources: "📚 知识来源",
     local_models: "本机模型", refresh_models: "刷新列表",
-    attach: "添加图片，上传前请隐去个人信息", settings: "模型与对话设置", account: "账号与语言", logout: "退出登录",
+    attach: "添加图片或文件，上传前请隐去个人信息", settings: "模型与对话设置", account: "账号与语言", logout: "退出登录",
     answer_limit: "回答上限（词元）",
     answer_limit_hint: "最多 12,288 个词元。写 5,000 字以上的长文时，可将滑块拉到最右，并在提问中注明字数。实际篇幅取决于模型和上下文。",
     stage: "法学对话", question: "法学问题", close: "关闭",
@@ -141,7 +159,7 @@ const LANGUAGE_TEXT = {
     tab_qa: "Motion Research", tab_plan: "Debate Preparation", tab_quiz: "Cross-examination", tab_coach: "Debate Opponent",
     exit_agent: "Leave tutor", more_tasks: "More tasks", task_hint: "Select a task to add a prompt to your draft. Edit it before sending.",
     library_heading: "Chinese laws and cases", library_online: "Allow downloads", library_search: "Look up", library_clear: "Clear cache",
-    library_about: "Chats with retrieval enabled automatically look up references. Only public files are requested. Turn off downloads to use cached documents only.",
+    library_about: "Chats with retrieval enabled automatically look up references. Only public files are requested. With downloads off, installed cases and cached documents remain available.",
     library_source: "Chinese Law Dataset · Third-party collection. Check citations against the official national database or Supreme People's Court.",
     knowledge_title: "Library", select_material: "Select legal materials",
     upload_desc: "TXT, MD, CSV, PDF, PPT or PPTX, up to 30 MB per file. Redact personal information before uploading.",
@@ -150,7 +168,7 @@ const LANGUAGE_TEXT = {
     kb_files: "Files", kb_chunks: "Searchable passages", learning_agent: "Law Tutor",
     current_session: "Current chat", rag_sources: "📚 Sources",
     local_models: "Local models", refresh_models: "Refresh",
-    attach: "Attach images. Redact personal information before uploading.", settings: "Model and chat settings", account: "Account and language", logout: "Sign out",
+    attach: "Attach images or documents. Redact personal information before uploading.", settings: "Model and chat settings", account: "Account and language", logout: "Sign out",
     answer_limit: "Reply limit (tokens)",
     answer_limit_hint: "Up to 12,288 tokens. For long drafts, move the slider all the way right and specify the desired length in your prompt. Actual length depends on the model and context.",
     stage: "Legal studies chat", question: "Legal question", close: "Close",
@@ -562,7 +580,7 @@ function changeLanguage(lang) {
   state.language = lang;
   const copy = LANGUAGE_TEXT[lang];
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
-  $("#libraryQuery").placeholder = lang === "zh" ? "民法典第577条、指导案例1号或公报案名" : "Chinese statute, article or case title";
+  $("#libraryQuery").placeholder = lang === "zh" ? "法条、案号或案情描述，如买房绕开中介" : "Chinese statute, article or case title";
   $("#libraryQuery").setAttribute("aria-label", $("#libraryQuery").placeholder);
   document.title = copy.brand_name + " v1.5.1 · " + copy.workspace_label;
   $("#zhBtn").classList.toggle("active", lang === "zh");
@@ -642,102 +660,15 @@ function getChat() {
   return state.chats.find((chat) => chat.id === state.active) || null;
 }
 
-// Chrome can leave a sandboxed iframe blank when its srcdoc is replaced while
-// the frame is hidden, so every page load gets a new iframe element. This also
-// discards the previous page's scripts and pending operations.
-function replaceFrame(frame) {
-  const next = frame.cloneNode(false);
-  next.removeAttribute("srcdoc");
-  frame.replaceWith(next);
-  return next;
-}
-
-// The server allows a workspace model call 150 s; other operations are quick.
-const WORKSPACE_ACTION_TIMEOUT_MS = 30000;
-const WORKSPACE_GENERATE_TIMEOUT_MS = 160000;
-let workspaceMarkdownSource;
-
-async function getWorkspaceMarkdownSource() {
-  if (!workspaceMarkdownSource) {
-    workspaceMarkdownSource = Promise.all([
-      "./vendor/marked.umd.js", "./vendor/purify.min.js", "./workspace_markdown_runtime.js",
-    ].map(async (path) => {
-      const response = await fetch(path);
-      if (!response.ok) throw new Error(`Markdown 组件加载失败：${path}`);
-      return (await response.text()).replace(/<\/script/gi, "<\\/script");
-    })).then((parts) => parts.join("\n"));
-  }
-  return workspaceMarkdownSource;
-}
-
-function workspaceFiles(workspace) {
-  if (!workspace) return [];
-  if (Array.isArray(workspace.files) && workspace.files.length) return workspace.files;
-  return [
-    { path: "index.html", content: workspace.entry_html || "" },
-    { path: "styles.css", content: workspace.styles_css || "" },
-    { path: "script.js", content: workspace.script_js || "" },
-  ];
-}
-
-function workspaceFile(workspace, path, fallback = "") {
-  return workspaceFiles(workspace).find((file) => file.path === path)?.content ?? fallback;
-}
-
-function workspaceCapabilities(workspace) {
-  if (!workspace) return [];
-  if (Array.isArray(workspace.capabilities)) return workspace.capabilities;
-  return Array.isArray(workspace.actions) ? workspace.actions : [];
-}
-
-function workspaceDocument(workspace, bridgeToken, runtime = "preview", backgroundUrl = "", markdownRuntime = "") {
-  const html = workspaceFile(workspace, "index.html");
-  if (!html) return "";
-  const css = workspaceFile(workspace, "styles.css").replace(/<\/style/gi, "<\\/style");
-  const js = workspaceFile(workspace, "script.js").replace(/<\/script/gi, "<\\/script");
-  const generateIds = JSON.stringify(workspaceCapabilities(workspace)
-    .filter((action) => action.kind === "generate_text").map((action) => action.id)).replace(/</g, "\\u003c");
-  const bridge = `const bridgeToken=${JSON.stringify(bridgeToken)};const pending=new Map();window.agentAction=(actionId,payload={})=>new Promise((resolve,reject)=>{const requestId=crypto.randomUUID();const timer=setTimeout(()=>{pending.delete(requestId);reject(new Error('操作超时'))},${generateIds}.includes(actionId)?${WORKSPACE_GENERATE_TIMEOUT_MS}:${WORKSPACE_ACTION_TIMEOUT_MS});pending.set(requestId,{resolve,reject,timer});parent.postMessage({channel:'agent-workspace-v1',bridgeToken,requestId,actionId,payload},'*')});window.addEventListener('message',event=>{if(event.source!==parent||event.data?.channel!=='agent-workspace-v1-response'||event.data.bridgeToken!==bridgeToken)return;const item=pending.get(event.data.requestId);if(!item)return;clearTimeout(item.timer);pending.delete(event.data.requestId);event.data.ok?item.resolve(event.data.result):item.reject(new Error(event.data.error||'操作失败'))});`;
-  const styleBridge = runtime === "preview" ? `window.addEventListener("message", event => {
-    if (event.source !== parent || event.data?.channel !== "studio-preview-style" ||
-        event.data.bridgeToken !== bridgeToken || typeof event.data.css !== "string") return;
-    document.getElementById("agent-workspace-styles").textContent = event.data.css;
-  });` : "";
-  const declarations = JSON.stringify(workspaceCapabilities(workspace).map(c => [c.id,c.kind])).replace(/</g,"\\u003c");
-  const sdk = "(" + installWorkspaceSDK.toString() + ")(" + declarations + "," + (runtime === "preview") + ");";
-  const markdownBridge = `window.agentMarkdown?.watchActions(${generateIds});`;
-  const badge = runtime === "live" ? "真实平台结果" : "预览模拟结果";
-  const responsiveSafety = `@media (max-width:720px){html,body{max-width:100%;overflow-x:hidden}body{padding:12px}textarea,input,select,button{max-width:100%;min-width:0} [style*="display: flex"],[style*="display:flex"]{flex-direction:column!important;min-width:0!important;max-width:100%!important} [style*="flex: 1"],[style*="flex:1"]{width:100%!important;min-width:0!important;max-width:100%!important} [style*="grid-template-columns"],[style*="grid-template-columns:"]{grid-template-columns:minmax(0,1fr)!important}}`;
-  const background = backgroundUrl ? `html,body{min-height:100%;background-image:url("${backgroundUrl}")!important;background-position:center center!important;background-size:cover!important;background-attachment:fixed!important}` : "";
-  return `<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'"><style>html{box-sizing:border-box;font-family:system-ui,sans-serif}*,*:before,*:after{box-sizing:inherit}body{margin:0;padding:20px;overflow-wrap:anywhere}#agent-workspace-runtime-badge{display:inline-block;margin:0 0 12px;padding:4px 8px;border-radius:999px;background:${runtime === "live" ? "#eaf7f1" : "#fff5df"};color:${runtime === "live" ? "#26795d" : "#8b651f"};font:700 11px/1.2 system-ui,sans-serif}</style><style>${responsiveSafety}</style><style id="agent-workspace-styles">${css}</style><style>${background}</style></head><body><div id="agent-workspace-runtime-badge" role="status">${badge}</div>${html}<script>${markdownRuntime}\n${bridge}\n${styleBridge}\n${markdownBridge}\n${sdk}\n${js}<\/script></body></html>`;
-}
-
-async function loadWorkspaceFrame(frame, workspace, runtime) {
-  let markdownRuntime = "";
-  try {
-    markdownRuntime = await getWorkspaceMarkdownSource();
-  } catch (error) {
-    console.warn(error);
-  }
-  const imageId = workspace?.background_image_id;
-  let backgroundUrl = "";
-  if (imageId) {
-    try {
+// Browser-only adapters. The runtime never sees cookies or conversation credentials.
+function loadWorkspaceFrame(frame, workspace, runtime) {
+  return mountWorkspaceFrame(frame, workspace, runtime, {
+    async readBackground(imageId) {
       const response = await apiFetch(`/agent-backgrounds/${encodeURIComponent(imageId)}`);
       if (!response.ok) throw new Error("背景图片读取失败");
-      const blob = await response.blob();
-      backgroundUrl = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-      });
-    } catch (error) {
-      if (frame.isConnected) frame.srcdoc = `<p style="font:16px system-ui;padding:20px">背景图片无法读取，请重新上传后保存。${error.message}</p>`;
-      return;
+      return response.blob();
     }
-  }
-  if (frame.isConnected) frame.srcdoc = workspaceDocument(workspace, frame.bridgeToken, runtime, backgroundUrl, markdownRuntime);
+  });
 }
 
 function setWorkspaceStatus(text = "", kind = "") {
@@ -747,95 +678,56 @@ function setWorkspaceStatus(text = "", kind = "") {
   status.className = `agent-workspace-status${kind ? ` is-${kind}` : ""}`;
 }
 
-function sampleWorkspaceResult(kind, payload, frame) {
-  const records = frame.previewRecords || (frame.previewRecords = []);
-  if (kind === "list_records") return { preview: true, mode: "preview", records: [...records] };
-  if (kind === "retrieve_knowledge") return { preview: true, mode: "preview", evidence: [] };
-  if (kind === "generate_text") return { preview: true, mode: "preview", text: "预览示例：发布后将在会话中调用模型生成真实内容。", model_used: "preview", evidence: [] };
-  if (kind === "save_record") {
-    const now = new Date().toISOString();
-    const existing = records.find((item) => item.record_id === payload?.record_id);
-    const record = { record_id: existing?.record_id || `preview-${crypto.randomUUID()}`,
-      data: payload?.data || {}, created_at: existing?.created_at || now, updated_at: now };
-    if (existing) Object.assign(existing, record);
-    else records.unshift(record);
-    return { preview: true, mode: "preview", record };
+window.addEventListener("message", event => {
+  if (event.data?.channel !== "agent-workspace-v1") return;
+  const frame = $("#agentWorkspaceFrame");
+  if (frame && frame.contentWindow === event.source) {
+    const chat = getChat();
+    if (!chat || frame.workspaceChatId !== chat.id) return;
+    const active = () => state.active === chat.id && $("#agentWorkspaceFrame") === frame;
+    return routeWorkspaceMessage(event, frame, chat.agent_config?.workspace,
+      (action, payload, requestId, current) => runBrowserAction(frame, chat, action, payload, current), active);
   }
-  if (kind === "delete_record") {
-    const index = records.findIndex((item) => item.record_id === payload?.record_id);
-    if (index >= 0) records.splice(index, 1);
-    return { preview: true, mode: "preview", deleted: index >= 0, record_id: payload?.record_id || "" };
-  }
-  if (kind === "export_text") return { preview: true, mode: "preview", filename: payload?.filename || "preview.md", content: payload?.content || "预览内容" };
-  return null;
-}
+  routePreviewMessage(event, $("#agentPagePreviewFrame"));
+});
 
-window.addEventListener("message", async (event) => {
-  if (event.data?.channel !== "agent-workspace-v1" || !event.data.requestId) return;
-  const frames = [$("#agentWorkspaceFrame"), $("#agentPagePreviewFrame"),
-    ...document.querySelectorAll(".agent-generated-preview")];
-  const frame = frames.find((item) => item?.contentWindow === event.source);
-  if (!frame) return;
-  if (!frame.isConnected) return;
-  if (event.data.bridgeToken !== frame.bridgeToken) return;
-  const preview = frame !== $("#agentWorkspaceFrame");
-  const chat = getChat();
-  if (!preview && (!chat || frame.workspaceChatId !== chat.id)) return;
-  const workspace = preview ? frame.workspaceSpec : chat?.agent_config?.workspace;
-  const action = workspaceCapabilities(workspace).find((item) => item.id === event.data.actionId);
-  const bridgeToken = frame.bridgeToken;
-  const reply = (ok, result, error) => {
-    if (!frame.isConnected || frame.bridgeToken !== bridgeToken) return;
-    event.source.postMessage({
-      channel: "agent-workspace-v1-response", bridgeToken,
-      requestId: event.data.requestId, ok, result, error,
-    }, "*");
-  };
+async function runBrowserAction(frame, chat, action, payload, current) {
   const updateStatus = (text, kind) => {
-    if (frame.isConnected && state.active === chat?.id && $("#agentWorkspaceFrame") === frame) {
-      setWorkspaceStatus(text, kind);
-    }
+    if (current()) setWorkspaceStatus(text, kind);
   };
-  if (!action) { reply(false, null, "该页面未声明此操作。"); return; }
-  if (JSON.stringify(event.data.payload || {}).length > 34000) { reply(false, null, "操作内容过长。"); return; }
-  if (preview) { reply(true, sampleWorkspaceResult(action.kind, event.data.payload, frame)); return; }
-  if (action.kind === "generate_text" && event.data.payload?.image_ids) {
-    reply(false, null, "页面不能自行指定图片标识；请使用平台附图入口。"); return;
-  }
   if (action.kind === "generate_text" && draftImages("chat").some((item) => item.pending || item.error)) {
-    reply(false, null, "请等待图片上传完成，或移除失败图片。"); return;
+    throw new Error("请等待附件上传完成，或移除失败附件。");
   }
-  const actionImages = action.kind === "generate_text" ? [...draftImages("chat")] : [];
+  const actionImages = action.kind === "generate_text" ? draftImages("chat").filter(item => !item.document) : [];
   if (action.kind === "delete_record" && !confirm(`确定要删除这条工作台记录吗？删除后无法恢复。`)) {
-    reply(false, null, "已取消删除。");
-    return;
+    throw new Error("已取消删除。");
   }
   const cloud = action.kind === "generate_text"
-    ? personal.requestOptions(actionImages, { evidence: event.data.payload?.use_rag !== false }) : null;
+    ? personal.requestOptions(actionImages, { evidence: $("#useRag").checked && Number($("#topK").value) > 0 && payload?.use_rag !== false && payload?.top_k !== 0 }) : null;
   if (chat.agent_config.imported_version && ["generate_text", "export_text", "retrieve_knowledge"].includes(action.kind)) {
     if (!agentShare.authorize(frame, action.kind, actionImages.length, cloud, chat.use_public_knowledge)) {
-      reply(false, null, "未授权本次操作。");
-      return;
+      throw new Error("未授权本次操作。");
     }
   }
   updateStatus(`${action.label}进行中…`, "loading");
   try {
     const response = await apiFetch(`/conversations/${chat.id}/workspace/actions`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cloud, action_id: action.id, payload: event.data.payload || {},
+      body: JSON.stringify({ cloud, action_id: action.id, payload,
+        use_rag: $("#useRag").checked, top_k: Number($("#topK").value),
         image_ids: actionImages.map((item) => item.id) }),
     });
     const data = await response.json();
     if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "操作失败。");
-    if (actionImages.length) {
-      imageDrafts.chat.set(chat.id, draftImages("chat").filter((item) => !actionImages.includes(item)));
+    if (actionImages.length && imageDrafts.chat.has(chat.id)) {
+      imageDrafts.chat.set(chat.id, imageDrafts.chat.get(chat.id).filter((item) => !actionImages.includes(item)));
       actionImages.forEach((item) => { apiFetch(`/images/${item.id}`, {method:"DELETE"}).catch(() => {}); URL.revokeObjectURL(item.url); });
-      if (state.active === chat.id) {
-      $("#chatImageStatus").textContent = "";
-      renderImageDrafts("chat");
+      if (current()) {
+        $("#chatImageStatus").textContent = "";
+        renderImageDrafts("chat");
+      }
     }
-    }
-    if (action.kind === "export_text" && frame.isConnected && state.active === chat.id) {
+    if (action.kind === "export_text" && current()) {
       const blob = new Blob([data.result.content], { type: "text/plain;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -845,12 +737,12 @@ window.addEventListener("message", async (event) => {
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
     updateStatus(`${action.label}已完成 · 真实平台结果`, "success");
-    reply(true, data.result);
+    return data.result;
   } catch (error) {
     updateStatus(`${action.label}失败：${error.message}。页面输入已保留，可重试。`, "error");
-    reply(false, null, error.message);
+    throw error;
   }
-});
+}
 
 function renderActiveWorkspace() {
   const chat = getChat();
@@ -1129,33 +1021,107 @@ async function removeConversation(chat) {
 }
 
 
+function citationUrl(item) {
+  if (item.knowledge_scope !== "web") return null;
+  try {
+    const link = new URL(item.source);
+    if (link.protocol === "https:" && !link.username && !link.password) return link;
+  } catch {}
+  return null;
+}
+
+function sourceKind(item) {
+  if (item.knowledge_scope === "web") {
+    return citationUrl(item)?.hostname.endsWith(".gov.cn") ? "政府及司法机关网站" : "网页资料";
+  }
+  return ({library: "法律与案例库", agent: "助教专属资料", public: "公共知识库"})[item.knowledge_scope] || "参考资料";
+}
+
+function sourceCard(item, number) {
+  const link = citationUrl(item);
+  const time = Date.parse(item.retrieved_at);
+  const location = Number.isFinite(time) && item.knowledge_scope === "web"
+    ? item.location?.replace(/ · 检索于 \d{4}-\d{2}-\d{2}$/, "") : item.location;
+  const meta = [location, item.jurisdiction, !link && item.source,
+    item.effective_date && "生效日期 " + item.effective_date,
+    Number.isFinite(time) && "检索时间 " + new Date(time).toLocaleString()].filter(Boolean);
+  return `<div class="evidence">
+    <div class="chat-source-title"><span>[${number}] ${sourceKind(item)}</span> ${esc(item.source_file || item.doc_id || "原文")}</div>
+    <small>${meta.map(s => esc(String(s))).join(" · ")}</small>
+    <div class="source-excerpt">${esc(item.text || "")}</div>
+    ${link ? `<div class="source-links"><a href="${esc(link.href)}" target="_blank" rel="noopener noreferrer">打开网页 ↗</a>
+      <button class="copy-source" type="button">复制网址</button><span>${esc(link.href)}</span></div>` : ""}
+    </div>`;
+}
+
 function evidenceHtml(items = [], notice = "") {
   const hint = notice ? `<p class="library-notice">${esc(notice)}</p>` : "";
   if (!items.length) return hint;
-  return `${hint}
-    <details>
-      <summary data-i18n="rag_sources">查看本轮 RAG 候选资料（${items.length} 条）</summary>
-      <small>按词汇相似度检索，仅供核查；命中不代表法律适用或现行有效。</small>
-      ${items
-        .map(
-          (item) => `
-            <div class="evidence">
-              <small>
-                ${item.knowledge_scope === "agent" ? "Agent 专属" : item.knowledge_scope === "library" ? "法律与案例" : "平台公共"} ·
-                ${esc(item.source_file)}
-                ${item.location ? ` · ${esc(item.location)}` : ""}
-                ${item.jurisdiction ? ` · 法域：${esc(item.jurisdiction)}` : ""}
-                ${item.source ? ` · 来源：${esc(item.source)}` : ""}
-                ${item.effective_date ? ` · 生效：${esc(item.effective_date)}` : ""}
-                · 检索相似度：${item.score}
-              </small>
-              ${esc(item.text)}
-            </div>
-          `,
-        )
-        .join("")}
-    </details>
-  `;
+  return `${hint}<details class="chat-sources">
+    <summary>查看资料来源（${items.length} 条）</summary>
+    ${items.map((item,i)=>sourceCard(item,i+1)).join("")}
+  </details>`;
+}
+
+const citationDialog = $("#citationDialog");
+document.addEventListener("click", async event => {
+  const button = event.target.closest(".copy-source");
+  if (!button) return;
+  try {
+    await navigator.clipboard.writeText(button.parentElement.querySelector("a").href);
+    button.textContent = "已复制";
+  } catch { button.textContent = "请选中网址复制"; }
+});
+
+function bindCitations(bubble, items) {
+  if (!items?.length) return;
+  const pattern = /(?:【(?:证据|引用|来源)?\s*(\d{1,3}(?:\s*[,、，和及]\s*\d{1,3})*)(?:[｜|][^】\n]*)?】|\[(?:证据|引用|来源)?\s*(\d{1,3}(?:\s*[,、，和及]\s*\d{1,3})*)\](?![\[(]))/g;
+  const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) {
+    if (!walker.currentNode.parentElement.closest("a,code,pre,.katex")) nodes.push(walker.currentNode);
+  }
+  for (const node of nodes) {
+    const fragment = document.createDocumentFragment();
+    let pos = 0;
+    for (const match of node.data.matchAll(pattern)) {
+      const ids = (match[1] || match[2]).match(/\d+/g).map(Number);
+      if (ids.some(n=>n < 1 || n > items.length)) continue;
+      fragment.append(node.data.slice(pos,match.index));
+      for (const n of ids) {
+        const item=items[n-1], button=document.createElement("button");
+        button.type="button";
+        button.className="cite-mark";
+        button.textContent="[" + n + "]";
+        button.title="查看引用 " + n + " · " + item.source_file;
+        button.setAttribute("aria-label",button.title);
+        button.onclick=()=>{
+          $("#citationHeading").textContent="引用 " + n;
+          $("#citationContent").innerHTML=sourceCard(item,n);
+          citationDialog.showModal();
+          citationDialog.scrollTop=0;
+        };
+        fragment.append(button);
+      }
+      pos=match.index+match[0].length;
+    }
+    if (pos) {
+      fragment.append(node.data.slice(pos));
+      node.replaceWith(fragment);
+    }
+  }
+}
+
+function stepList(steps) {
+  return steps.map(s=>`<li class="${s.state === "notice" ? "notice" : ""}">
+    <span>${s.state === "done" ? "✓" : s.state === "notice" ? "ⓘ" : "⋯"}</span>${esc(s.label)}</li>`).join("");
+}
+
+function progressHtml(message) {
+  if (!message.pending && !message.steps?.length) return "";
+  return `<details class="turn-progress"${message.pending ? ' data-live' : ''}>
+    <summary><span ${message.pending ? 'role="status"' : ''}>${message.pending ? "正在连接服务" : "查看处理过程"}</span></summary>
+    <ul>${stepList(message.steps || [])}</ul></details>`;
 }
 
 function findMessageById(messageId) {
@@ -1397,9 +1363,9 @@ function renderMessages(follow = true) {
           </span>
           <div class="bubble" data-message-content></div>
           ${
-            message.pending ? '<div class="reply-progress" role="status"></div>' :
+            message.pending ? progressHtml(message) :
             message.role === "assistant"
-              ? `${replyStats(message)}${evidenceHtml(message.evidence || [], message.library_notice)}${qualityFeedbackHtml(message)}`
+              ? `${progressHtml(message)}${replyStats(message)}${evidenceHtml(message.evidence || [], message.library_notice)}${qualityFeedbackHtml(message)}`
               : ""
           }
         </section>
@@ -1422,6 +1388,14 @@ function renderMessages(follow = true) {
     }
 
     bubble.innerHTML = message.role === "user" ? esc(message.content) : renderText(message.content);
+    if (message.role === "user") {
+      for (const doc of message.documents || []) {
+        const file = document.createElement("div");
+        file.className = "message-document";
+        file.textContent = doc.name + " · " + doc.characters + " 字";
+        bubble.append(file);
+      }
+    }
     if (message.role === "user" && message.images?.length) {
       const gallery = document.createElement("div"); gallery.className = "message-images";
       message.images.forEach((attachment) => {
@@ -1457,6 +1431,7 @@ function renderMessages(follow = true) {
 
     }
 
+    if (message.role === "assistant" && !message.pending) bindCitations(bubble, message.evidence);
   });
 
   bindQualityActions();
@@ -1897,7 +1872,7 @@ async function generateAgentPreview(event) {
     return;
   }
   if (images.some((item) => item.pending || item.error || !item.id)) {
-    $("#agentBuildStatus").textContent = "请等待图片上传完成，或移除失败图片。";
+    $("#agentBuildStatus").textContent = "请等待附件上传完成，或移除失败附件。";
     return;
   }
   const cloud = personal.requestOptions(images);
@@ -2293,6 +2268,7 @@ async function openConversation(conversationId) {
       role: message.role,
       content: message.content,
       images: message.images || [],
+      documents: message.documents || [],
       evidence: message.evidence || [],
       model_used: message.model_used || null,
       quality_feedback: message.quality_feedback || null,
@@ -2365,22 +2341,31 @@ function nearEnd() {
 
 function paintReply(turn, force = false) {
   if (turn !== state.pendingReply || state.active !== turn.chat.id) return;
-  const status = messagesBox.querySelector('.reply-progress[role="status"]');
+  const status = messagesBox.querySelector('.turn-progress[data-live]');
   if (!status) return;
-  const text = turn.reply.content;
+  const text = turn.reply.content || turn.preview || "";
+  status.classList.toggle("streaming", turn.lastOutput != null && performance.now() - turn.lastOutput < 1000);
   const follow = nearEnd();
   if (force || turn.rendered !== text) {
     status.previousElementSibling.innerHTML = renderText(text);
     turn.rendered = text;
     turn.count = (text.match(/\p{Script=Han}/gu) || []).length;
-    status.classList.toggle("thinking", !text);
+
   }
   const seconds = Math.floor((performance.now() - turn.start) / 1000);
-  const label = state.language === "zh"
-    ? (!text ? "正在思考…" : "正在生成 · " + turn.count + " 个汉字")
-    : (!text ? "Thinking…" : "Generating · " + text.length + " characters");
-  const next = label + " · " + seconds + "s";
-  if (status.textContent !== next) status.textContent = next;
+  const steps = turn.reply.steps || [];
+  const active = steps.filter(s => s.state === "running");
+  const label = active.length > 1 ? "正在并行检索资料" :
+    (active[0]?.label || steps.at(-1)?.label || (text ? "正在生成回答" : "正在连接服务"));
+  const selection = steps.find(s => s.stage === "selection" && s.state === "done");
+  const prefix = active.length === 1 && active[0].stage === "generation" && selection ? selection.label + " · " : "";
+  const next = prefix + label + " · " + seconds + " 秒" + (text ? " · " + turn.count + " 字" : "");
+  const summary = status.querySelector("summary span");
+  if (summary.textContent !== next) summary.textContent = next;
+  if (force || turn.lastSteps !== steps) {
+    status.querySelector("ul").innerHTML = stepList(steps);
+    turn.lastSteps = steps;
+  }
   if (follow) $("#stage").scrollTop = $("#stage").scrollHeight;
 }
 
@@ -2403,7 +2388,18 @@ async function readReply(response, turn) {
         if (!line.trim()) continue;
         const event = JSON.parse(line);
         if (event.type === "error") throw new Error(event.detail || "模型请求失败。");
-        if (event.type === "delta") turn.reply.content += event.text;
+        if (event.type === "progress" && typeof event.label === "string") {
+          const steps = [...(turn.reply.steps || [])];
+          const index = steps.findIndex(s => s.stage === event.stage);
+          steps[index < 0 ? steps.length : index] = event;
+          turn.reply.steps = steps;
+          paintReply(turn);
+        }
+        if ((event.type === "delta" || event.type === "preview") && event.text) {
+          turn.lastOutput = performance.now();
+          if (event.type === "preview") turn.preview = (turn.preview || "") + event.text;
+          else turn.reply.content += event.text;
+        }
         if (event.type === "done" && typeof event.answer === "string") return event;
       }
       if (done) throw new Error("连接中断，未收到完整回答。");
@@ -2427,20 +2423,26 @@ async function send() {
     return;
   }
   if (images.some((item) => item.pending || item.error || !item.id)) {
-    alert("请等待图片上传完成，或移除失败图片。");
+    alert("请等待附件上传完成，或移除失败附件。");
     return;
   }
 
-  const cloud = personal.requestOptions(images, {
+  const documents = images.filter(item => item.document).map(item => item.meta);
+  const photos = images.filter(item => !item.document);
+  const cloud = personal.requestOptions(photos, {
     history: chat.messages.length > 0,
     evidence: $("#useRag").checked && Number($("#topK").value) > 0,
   });
+  if (cloud && (documents.length || (cloud.history && chat.messages.some(m => m.documents?.length)))) {
+    if (!confirm("将向个人 API 发送文件文字或相关摘录，可能产生费用。继续吗？")) return;
+    cloud.documents = true;
+  }
   const submittedText = input.value;
   const submittedMode = state.mode;
   const submittedLanguage = state.language;
   const submittedSubject = state.subject;
   const submittedImages = [...images];
-  const userMessage = { role: "user", content: raw, images: submittedImages.map((item) => ({image_id: item.id})) };
+  const userMessage = { role: "user", content: raw || (documents.length ? "请概括所附文件的主要内容和要点。" : ""), documents, images: photos.map((item) => ({image_id: item.id})) };
   input.value = "";
 
   const reply = { role: "assistant", content: "", pending: true };
@@ -2462,11 +2464,17 @@ async function send() {
       body: JSON.stringify({
         cloud,
         conversation_id: chat.id,
+        stream_progress: true,
+        stream_preview: true,
+        use_web_search: $("#useWebSearch").checked && $("#useRag").checked &&
+          Number($("#topK").value) > 0 && (!chat.agent_id || $("#usePublicKnowledge").checked) &&
+          (!cloud || cloud.evidence),
         messages: [
           {
             role: "user",
             content: raw,
-            image_ids: submittedImages.map((item) => item.id),
+            document_ids: documents.map(doc => doc.document_id),
+            image_ids: photos.map((item) => item.id),
           },
         ],
         agent_mode: submittedMode,
@@ -2521,6 +2529,7 @@ async function send() {
     const message = stopped ? "已停止生成" : error.message || "模型请求失败";
     if (interrupted) {
       reply.pending = false;
+      delete reply.steps;
       reply.library_notice = message + "。以上为未完成片段，仅在当前页面保留，未写入历史。";
     } else {
       chat.messages = chat.messages.filter(item => item !== userMessage && item !== reply);
@@ -2705,8 +2714,8 @@ $("#newAgentBtn").onclick = () => {
 $("#agentBuilderForm").onsubmit = generateAgentPreview;
 $("#chatImageInput").onchange = (event) => { addImageFiles("chat", event.target.files); event.target.value = ""; };
 $("#agentImageInput").onchange = (event) => { addImageFiles("agent", event.target.files); event.target.value = ""; };
-function imageFilesFromTransfer(transfer) {
-  const files = [...(transfer?.files || [])].filter((file) => file.type.startsWith("image/"));
+function imageFilesFromTransfer(transfer, kind) {
+  const files = [...(transfer?.files || [])].filter((file) => kind === "chat" || file.type.startsWith("image/"));
   if (files.length) return files;
   return [...(transfer?.items || [])].filter((item) => item.kind === "file" && item.type.startsWith("image/"))
     .map((item) => item.getAsFile()).filter(Boolean);
@@ -2734,12 +2743,12 @@ function installImageDropZone(zone, kind) {
     zone.classList.remove("image-drop-active");
     if (![...(event.dataTransfer?.types || [])].includes("Files")) return;
     event.preventDefault();
-    const files = imageFilesFromTransfer(event.dataTransfer);
+    const files = imageFilesFromTransfer(event.dataTransfer, kind);
     if (files.length) addImageFiles(kind, files);
     else $(kind === "agent" ? "#agentBuildStatus" : "#chatImageStatus").textContent = "请拖入 JPEG、PNG 或 WebP 图片。";
   });
   zone.addEventListener("paste", (event) => {
-    const files = imageFilesFromTransfer(event.clipboardData);
+    const files = imageFilesFromTransfer(event.clipboardData, kind);
     if (!files.length) return;
     // Preserve any text pasted alongside an image into the focused textarea.
     if (!event.clipboardData.getData("text/plain")) event.preventDefault();

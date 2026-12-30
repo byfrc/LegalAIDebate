@@ -124,6 +124,37 @@ class FileTests(ApiTestBase):
             self.assertEqual(sources(self.build(block(name,target), resume=error["recovery"]["token"])), base)
         self.assertEqual(self.build(TIMELINE + block("tests.json", "[]")).json()["detail"]["code"], "file.scope")
 
+    def test_prompt_examples_are_local_and_do_not_override_ids(self):
+        demo = tf.output_rules([tf.MANIFEST], "使用 save_record 和 list_records，不要 delete_record")
+        self.assertIn('"kind":"save_record"', demo)
+        self.assertIn('"kind":"list_records"', demo)
+        self.assertNotIn('"kind":"delete_record"', demo)
+        self.assertEqual(tf.requested_operations("用 generate_text 避免重复提交"), ["generate_text"])
+        self.assertEqual(tf.requested_operations("用 save_record，但不再使用 save_record"), [])
+        self.assertIn("result.records", demo)
+        self.assertIn("禁止自行禁用按钮", demo)
+        self.assertIn('"capabilities":[]', tf.output_rules([tf.MANIFEST], "本地交互"))
+        self.assertEqual(self.build(TIMELINE, prompt="纯本地，不调用 generate_text").status_code, 200)
+
+    def test_manifest_retry_respects_request_and_preserves_source(self):
+        declaration = '{"id":"explain","kind":"generate_text","label":"讲解"}'
+        raw = CIVIL.replace("agentAction(", "agentSDK.generate_text(")
+        missing = raw.replace(declaration, "")
+        self.assertEqual(self.build(missing).json()["detail"]["file"], tf.JS)
+        self.body["prompt"] = "民法概念讲解，调用 generate_text"
+        error = self.build(missing).json()["detail"]
+        self.assertEqual(error["reason"], "missing_generate_text_capability")
+        self.assertEqual(error["recovery"]["targets"], [tf.MANIFEST])
+        token = error["recovery"]["token"]
+        extra = ',{"id":"del","kind":"delete_record","label":"删除"}'
+        for content in ["{", '{"capabilities":[' + declaration + extra + '],"summary":"测试"}']:
+            denied = self.build(block(tf.MANIFEST, content), resume=token).json()["detail"]
+            self.assertEqual(denied["code"], "file.scope")
+            token = denied["recovery"]["token"]
+        fixed = self.build(block(tf.MANIFEST, '{"capabilities":[' + declaration + '],"summary":"测试"}'), resume=token)
+        self.assertEqual(sources(fixed), sources(self.build(raw)))
+        self.assertEqual(fixed.json()["spec"]["workspace"]["capabilities"][0]["id"], "explain")
+
     def test_bridge_failure_and_sandbox_retry(self):
         error = self.build(CIVIL.replace('agentAction("explain"', 'agentAction("missing"')).json()["detail"]
         self.assertEqual((error["phase"], error["reason"]), ("bridge","undeclared_capability_call"))

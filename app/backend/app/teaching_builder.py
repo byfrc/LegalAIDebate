@@ -85,6 +85,34 @@ class CheckedPatchRequest(StudioPatchRequest):
     requirements: list[Requirement] = Field(default_factory=list, max_length=24)
 
 
+class EditorCheck(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    spec: AgentSpec
+    requirements: list[Requirement] = Field(default_factory=list, max_length=24)
+
+
+def editor_check(payload: EditorCheck):
+    """Read-only checks. Generation heuristics are advisory for hand-written pages."""
+    page = payload.spec.workspace
+    warnings = []
+    if page:
+        issues = set(workspace_source_issues(page, ""))
+        if "script.syntax_error" in issues:
+            error = tf.diagnostic({"script.syntax_error"}, page)
+            raise HTTPException(422, detail=error.detail("page", uuid.uuid4().hex[:8]))
+        warnings = sorted(issues)
+    checks = []
+    if payload.requirements:
+        checks = _requirement_checks(RequirementContract(
+            requirements=payload.requirements, needs_page=bool(page)), page)
+        for item, req in zip(checks, payload.requirements):
+            if not page and req.origin != "unsupported" and re.search("不要|不需要|无需", req.request):
+                item["status"] = "pending"
+            if item["status"] == "pending":
+                item["evidence"] = req.check
+    return {"warnings": warnings, "requirement_checks": checks}
+
+
 def check_patch(preview, requirements):
     if requirements:
         contract = RequirementContract(requirements=requirements, needs_page=True)
@@ -313,6 +341,16 @@ def page_issues(workspace, prompt):
 def _validate_files(files, prompt):
     page, summary = tf.assemble_files(files)
     problems = page_issues(page, prompt)
+    if tf.operation_intent(prompt, "generate_text") is False and "生成辩词" not in prompt:
+        problems.discard("missing_generate_text_capability")
+    if problems and problems <= {"bridge.kind_mismatch", "undeclared_capability_call",
+                                 "missing_generate_text_capability", "missing_retrieve_knowledge_capability"}:
+        # A broken script alone must never be enough to request a new permission.
+        declared = {cap.kind for cap in page.capabilities or []}
+        for kind in tf.requested_operations(prompt):
+            missing = f"missing_{kind}_capability"
+            if kind not in declared and (missing in problems or re.search(rf"\bagentSDK\.{kind}\s*\(", page.script_js)):
+                raise tf.diagnostic({missing}, page)
     if problems:
         raise tf.diagnostic(problems, page)
     return page, summary
@@ -337,6 +375,10 @@ def _file_request(plan, retry):
     targets = retry.targets
     text += "\n仅修复 " + "、".join(targets)
     text += f"\n检查结果 {retry.reason}"
+    if retry.reason.startswith("missing_") and retry.reason.endswith("_capability"):
+        text += "\n仅按方案补齐缺失的操作声明，id 与已有脚本一致。不得添加方案未要求的权限。"
+    elif retry.reason in {"bridge.kind_mismatch", "undeclared_capability_call"}:
+        text += "\n清单只读。脚本所用操作类型和 id 必须与清单一致，不必要的平台调用改用本地交互。"
     if retry.reason.startswith("runtime."):
         text += "\n" + REPAIR.get(retry.reason.split(".")[1], "")
     if retry.reason == "runtime.control":
@@ -378,7 +420,7 @@ async def custom_page(settings, payload, images, owner):
                     # Leave time to return the original diagnosis and an intact
                     # candidate even when the automatic correction stalls.
                     async with asyncio.timeout(40 if attempt else 85):
-                        result = await generate(settings, PAGE_RULES + tf.output_rules(targets), text, None,
+                        result = await generate(settings, PAGE_RULES + tf.output_rules(targets, payload.prompt), text, None,
                                                 6000 if len(targets) > 1 else 3600, images if not attempt else [])
                 except (BuildIssue, httpx.HTTPError, TimeoutError, KeyError, ValueError, TypeError, IndexError):
                     if not first_issue:
@@ -386,6 +428,8 @@ async def custom_page(settings, payload, images, owner):
                     raise first_issue from None
                 model = result.model
                 tf.read_files(result, targets, files)
+                if retry and targets == [tf.MANIFEST] and retry.reason.startswith("missing_"):
+                    tf.check_manifest_repair(retry, files, payload.prompt)
             workspace, summary = _validate_files(files, payload.prompt)
             return workspace, summary, model
         except BuildIssue as issue:

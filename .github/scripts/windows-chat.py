@@ -37,7 +37,7 @@ def check(root, data, model_url):
     token, password = secrets.token_hex(32), secrets.token_urlsafe(24)
     process = subprocess.Popen(
         [root / "runtime/python.exe", "-B", "-X", "utf8", root / "service/win_server.py",
-         data, root / "frontend"], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+         data, root / "app/frontend" if (root / "app/frontend").is_dir() else root / "frontend"], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         env=dict(os.environ, LOCAL_OLLAMA_BASE_URL=model_url),
     )
 
@@ -67,12 +67,12 @@ def check(root, data, model_url):
             body = json.dumps(payload).encode() if payload is not None else None
             return client.open(urllib.request.Request(base + path, body, headers), timeout=35)
 
-        assert os.environ["RELEASE_TAG"] in request("/").read().decode()
+        assert "v" + json.load(request("/openapi.json"))["info"]["version"] == os.environ["RELEASE_TAG"]
         login = json.load(request("/api/auth/login", {"username": "admin", "password": password, "subject": "law"}))
         headers["Authorization"] = "Bearer " + login["access_token"]
         chat = json.load(request("/api/conversations", {}))["conversation_id"]
         question = {"role": "user", "content": "请分两段回答"}
-        payload = {"messages": [question], "use_rag": False, "conversation_id": chat}
+        payload = {"messages": [question], "use_web_search": False, "use_rag": False, "conversation_id": chat}
         with request("/api/chat?stream=true", payload) as response:
             events = (json.loads(line) for line in response if line.strip())
             assert next(events)["type"] == "thinking"

@@ -30,6 +30,16 @@ class Progress(BaseModel):
         return self
 
 
+def imported_source(db, user, key):
+    row = db.execute("""SELECT i.source_version FROM studio_progress p
+                        LEFT JOIN studio_imports i ON i.progress_id=p.id
+                        WHERE p.id=? AND p.owner=? AND p.subject=?""",
+                     (key, user.username, user.subject)).fetchone()
+    if not row:
+        raise HTTPException(409, "制作记录不存在或已删除，请重新打开。")
+    return row["source_version"]
+
+
 def router(settings, require_auth):
     api = APIRouter(prefix="/api/agents/teaching/progress")
 
@@ -41,7 +51,8 @@ def router(settings, require_auth):
                    WHERE owner=? AND subject=? ORDER BY updated_at DESC""", (user.username, user.subject))]
 
     @api.post("")
-    def save(progress: Progress, id: str | None = None, revision: int = 0, user=Depends(require_auth)):
+    def save(progress: Progress, id: str | None = None, revision: int = 0,
+             source_agent: str | None = None, source_progress: str | None = None, user=Depends(require_auth)):
         body = progress.model_dump_json()
         if len(body.encode()) > 5_000_000:
             raise HTTPException(422, "制作记录过大，请清理历史后再保存。")
@@ -52,6 +63,14 @@ def router(settings, require_auth):
         now = now_iso()
         with get_conn(settings.conversation_db_path) as db:
             db.execute("BEGIN IMMEDIATE")
+            source = imported_source(db, user, source_progress) if source_progress else None
+            if source_agent:
+                row = db.execute("""SELECT source_version FROM agent_imports
+                                    WHERE agent_id=? AND owner_username=? AND subject=?""",
+                                 (source_agent, user.username, user.subject)).fetchone()
+                if not row:
+                    raise HTTPException(409, "导入来源已变化，请重新打开助教。")
+                source = row["source_version"]
             for image in images:
                 try:
                     validate_agent_image(settings.conversation_db_path, settings.image_dir, user.username, image)
@@ -68,13 +87,19 @@ def router(settings, require_auth):
                 db.execute("""INSERT INTO studio_progress
                               (title,updated_at,snapshots,backgrounds,id,owner,subject,revision)
                               VALUES(?,?,?,?,?,?,?,1)""", args)
+            if source is not None:
+                db.execute("INSERT OR IGNORE INTO studio_imports(progress_id,source_version) VALUES(?,?)",
+                           (key, source))
         return {"id": key, "revision": revision + 1 if id else 1, "updated_at": now, "title": title}
 
     @api.get("/{key}")
     def read(key: str, user=Depends(require_auth)):
         with get_conn(settings.conversation_db_path) as db:
+            source = None
             row = db.execute("""SELECT revision,snapshots FROM studio_progress
                                WHERE id=? AND owner=? AND subject=?""", (key, user.username, user.subject)).fetchone()
+            if row:
+                source = imported_source(db, user, key)
         if not row:
             raise HTTPException(404, "未找到制作记录。")
         progress = Progress.model_validate_json(row["snapshots"])
@@ -87,7 +112,8 @@ def router(settings, require_auth):
                 except ValueError:
                     page.background_image_id = None
                     missing = True
-        return {**progress.model_dump(), "revision": row["revision"], "missing_background": missing}
+        return {**progress.model_dump(), "revision": row["revision"], "missing_background": missing,
+                **({"imported_version": source} if source is not None else {})}
 
     @api.delete("/{key}")
     def remove(key: str, revision: int, user=Depends(require_auth)):

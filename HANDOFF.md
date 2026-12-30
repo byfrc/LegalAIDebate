@@ -1,7 +1,14 @@
 # LegalAIDebate 开发交接
 
-当前桌面版为 [v1.5.1](https://github.com/byfrc/LegalAIDebate/releases/tag/v1.5.1)。沿用 SQLite v8，无法直接读取早期试验版 SQLite v9。升级前请先备份业务数据。
+## v1.6.0 · Build 147
 
+桌面候选版入口为 `app/client/lib/desktop.dart`，使用 Flutter 3.50.3。桌面端把后端和工作台资源放在安装目录，保留正式数据目录与原生系统凭据库。使用开发脚本时单独保存预览数据。
+
+[构建说明](app/desktop/README.md) · [测试入口](tests/frontend_parity/README.md) · [旧版 v1.5.1](https://github.com/byfrc/LegalAIDebate/releases/tag/v1.5.1)
+
+在 Mac 验证过独立启动、旧库副本加载、登录和案例检索。Windows 11 真机安装、升级与卸载仍待验证。默认联网搜索会向第三方发送检索词，可在输入框下方关闭。
+
+## 历史版本
 ## v1.5.1 教学助手制作工作台
 
 - 生成器支持按文件诊断和局部修复。自定义页面通过 quickjs-ng 离线编译检查，SDK 沿用原有沙箱和能力鉴权。预览模拟平台操作，对话试用会调用所选模型。

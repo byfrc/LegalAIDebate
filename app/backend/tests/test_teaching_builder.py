@@ -28,6 +28,15 @@ class TeachingPreviewTests(ApiTestBase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()["plan"]
 
+    def test_chat_refine_rejects_workspace_and_empty_input_before_model(self):
+        body = dict(prompt="案例题批改", plan=self.plan("帮我做个案例题批改助教"))
+        page = self.post("page", **body).json()["spec"]
+        chat = self.post("base", **body).json()["spec"]
+        with patch("app.main.build_agent_preview", new_callable=AsyncMock) as model:
+            self.assertEqual(self.post("refine", prompt="修改页面", spec=page).status_code, 422)
+            self.assertEqual(self.post("refine", prompt="  ", spec=chat).status_code, 422)
+            model.assert_not_awaited()
+
     def test_grading_instructions_and_workspace_follow_the_same_edit(self):
         plan = self.plan("帮我做个案例题批改助教")
         self.assertEqual(plan["mode"], "grading")

@@ -100,3 +100,6 @@ settings.json
 *.db-wal
 *.db-shm
 *.db-journal
+
+/.personal-dev/
+!/app/backend/case_assets/cases.sqlite

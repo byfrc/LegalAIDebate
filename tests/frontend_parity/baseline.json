@@ -1,0 +1,1720 @@
+{
+  "assets": {
+    "macos/LegalAIDebate-v1.5.1-arm64.dmg": "321d0ba23b0e5618ff3f68f1824d4e3351c9b10286bf2b6ea932f640bbd14ae7",
+    "windows/LegalAIDebate-v1.5.1-windows-x64-setup.exe": "0c0c0e24cad621cd24883323fc58b2a35fbdda451d83eb961aa71f9cce5fc8cb",
+    "民法概念讲解助教.zip": "717da2363633c75762983a2afaa3ef4291d7e77ddd6f28273794821d98a598e2",
+    "青简·证据手记.zip": "25ea7bc655bdb5237ea67e9516047bff418f5bae443340babf36270000ee29cc"
+  },
+  "controls": {
+    "accountBtn": [
+      "button",
+      "账号与语言",
+      false
+    ],
+    "accountDialog": [
+      "dialog",
+      "",
+      false
+    ],
+    "accountHeading": [
+      "h2",
+      "",
+      false
+    ],
+    "agentBuildActions": [
+      "div",
+      "",
+      false
+    ],
+    "agentBuildBaseLabel": [
+      "label",
+      "",
+      true
+    ],
+    "agentBuildBaseVersion": [
+      "select",
+      "修改起点版本",
+      true
+    ],
+    "agentBuildChanges": [
+      "div",
+      "",
+      true
+    ],
+    "agentBuildPreview": [
+      "div",
+      "",
+      true
+    ],
+    "agentBuildPreviewContent": [
+      "div",
+      "",
+      false
+    ],
+    "agentBuildPreviewHeading": [
+      "b",
+      "",
+      false
+    ],
+    "agentBuildPrompt": [
+      "textarea",
+      "",
+      false
+    ],
+    "agentBuildPromptLabel": [
+      "label",
+      "",
+      false
+    ],
+    "agentBuildStatus": [
+      "p",
+      "",
+      false
+    ],
+    "agentBuilderForm": [
+      "form",
+      "",
+      false
+    ],
+    "agentBuilderHeading": [
+      "b",
+      "",
+      false
+    ],
+    "agentBuilderHint": [
+      "p",
+      "",
+      false
+    ],
+    "agentBuilderPane": [
+      "section",
+      "",
+      false
+    ],
+    "agentBuilderSteps": [
+      "span",
+      "",
+      false
+    ],
+    "agentCompareAfter": [
+      "select",
+      "比较目标版本",
+      false
+    ],
+    "agentCompareBefore": [
+      "select",
+      "比较基准版本",
+      false
+    ],
+    "agentDescription": [
+      "input",
+      "",
+      false
+    ],
+    "agentDraftVersion": [
+      "input",
+      "",
+      false
+    ],
+    "agentEditorPane": [
+      "section",
+      "",
+      true
+    ],
+    "agentForm": [
+      "form",
+      "",
+      false
+    ],
+    "agentFormHeading": [
+      "b",
+      "",
+      false
+    ],
+    "agentFormStatus": [
+      "span",
+      "",
+      false
+    ],
+    "agentId": [
+      "input",
+      "",
+      false
+    ],
+    "agentImageInput": [
+      "input",
+      "",
+      false
+    ],
+    "agentImages": [
+      "div",
+      "",
+      false
+    ],
+    "agentImportBtn": [
+      "button",
+      "",
+      false
+    ],
+    "agentImportFile": [
+      "input",
+      "",
+      false
+    ],
+    "agentInstructions": [
+      "textarea",
+      "",
+      false
+    ],
+    "agentKnowledgeFile": [
+      "input",
+      "",
+      false
+    ],
+    "agentKnowledgeHint": [
+      "p",
+      "",
+      false
+    ],
+    "agentKnowledgeList": [
+      "div",
+      "",
+      false
+    ],
+    "agentKnowledgePane": [
+      "section",
+      "",
+      false
+    ],
+    "agentKnowledgeStatus": [
+      "small",
+      "",
+      false
+    ],
+    "agentName": [
+      "input",
+      "",
+      false
+    ],
+    "agentPagePreview": [
+      "div",
+      "",
+      true
+    ],
+    "agentPagePreviewFrame": [
+      "iframe",
+      "Agent 页面草稿预览",
+      false
+    ],
+    "agentPageStatus": [
+      "p",
+      "",
+      false
+    ],
+    "agentPublicDefault": [
+      "input",
+      "",
+      false
+    ],
+    "agentRevision": [
+      "input",
+      "",
+      false
+    ],
+    "agentRole": [
+      "input",
+      "",
+      false
+    ],
+    "agentShare": [
+      "dialog",
+      "",
+      false
+    ],
+    "agentStyle": [
+      "textarea",
+      "",
+      false
+    ],
+    "agentUploadForm": [
+      "form",
+      "",
+      false
+    ],
+    "agentVersionDiff": [
+      "div",
+      "",
+      true
+    ],
+    "agentVersionList": [
+      "div",
+      "",
+      false
+    ],
+    "agentVersionPane": [
+      "section",
+      "",
+      true
+    ],
+    "agentWorkspaceFrame": [
+      "iframe",
+      "自制 Agent 专属工作台",
+      false
+    ],
+    "agentWorkspaceNotice": [
+      "p",
+      "",
+      false
+    ],
+    "agentWorkspacePanel": [
+      "section",
+      "自制 Agent 工作台",
+      true
+    ],
+    "agentWorkspaceStatus": [
+      "p",
+      "",
+      false
+    ],
+    "agentWorkspaceToggle": [
+      "button",
+      "",
+      false
+    ],
+    "agentWorkspaceVersion": [
+      "small",
+      "",
+      false
+    ],
+    "agentsDialog": [
+      "dialog",
+      "",
+      false
+    ],
+    "agentsList": [
+      "div",
+      "",
+      false
+    ],
+    "allTasks": [
+      "div",
+      "",
+      false
+    ],
+    "appShell": [
+      "div",
+      "",
+      true
+    ],
+    "applyAgentBuildBtn": [
+      "button",
+      "",
+      false
+    ],
+    "attach": [
+      "button",
+      "添加图片",
+      false
+    ],
+    "authTitle": [
+      "h1",
+      "",
+      false
+    ],
+    "backToLoginBtn": [
+      "button",
+      "",
+      false
+    ],
+    "cancelAgentBuildBtn": [
+      "button",
+      "",
+      true
+    ],
+    "chatComposer": [
+      "form",
+      "",
+      false
+    ],
+    "chatImageInput": [
+      "input",
+      "",
+      false
+    ],
+    "chatImageStatus": [
+      "p",
+      "",
+      false
+    ],
+    "chatImages": [
+      "div",
+      "",
+      false
+    ],
+    "chatMessages": [
+      "div",
+      "",
+      false
+    ],
+    "chatSettings": [
+      "dialog",
+      "",
+      false
+    ],
+    "clearLibrary": [
+      "button",
+      "",
+      false
+    ],
+    "closeAgentsBtn": [
+      "button",
+      "关闭",
+      false
+    ],
+    "closeKnowledgeBtn": [
+      "button",
+      "关闭",
+      false
+    ],
+    "cloudEvidence": [
+      "input",
+      "",
+      false
+    ],
+    "cloudHistory": [
+      "input",
+      "",
+      false
+    ],
+    "cloudScope": [
+      "div",
+      "",
+      false
+    ],
+    "collapse": [
+      "button",
+      "收起侧栏",
+      false
+    ],
+    "compareAgentVersionsBtn": [
+      "button",
+      "",
+      false
+    ],
+    "conversationWorkspace": [
+      "main",
+      "",
+      false
+    ],
+    "currentTitle": [
+      "strong",
+      "",
+      false
+    ],
+    "deliveryBoard": [
+      "section",
+      "开发进度",
+      true
+    ],
+    "deliveryStatus": [
+      "button",
+      "",
+      true
+    ],
+    "enBtn": [
+      "button",
+      "",
+      false
+    ],
+    "exitAgentBtn": [
+      "button",
+      "",
+      true
+    ],
+    "expand": [
+      "button",
+      "展开侧栏",
+      false
+    ],
+    "generateAgentBtn": [
+      "button",
+      "",
+      false
+    ],
+    "glmFlash": [
+      "button",
+      "",
+      false
+    ],
+    "glmPriceText": [
+      "span",
+      "",
+      false
+    ],
+    "glmPricing": [
+      "div",
+      "",
+      false
+    ],
+    "historyList": [
+      "div",
+      "",
+      false
+    ],
+    "historyMatches": [
+      "div",
+      "",
+      false
+    ],
+    "historyQuery": [
+      "input",
+      "会话名称",
+      false
+    ],
+    "historySearch": [
+      "dialog",
+      "",
+      false
+    ],
+    "historySearchBtn": [
+      "button",
+      "搜索会话",
+      false
+    ],
+    "keyBack": [
+      "button",
+      "",
+      false
+    ],
+    "keyEditor": [
+      "template",
+      "",
+      false
+    ],
+    "keyMessage": [
+      "div",
+      "",
+      false
+    ],
+    "keyPage": [
+      "main",
+      "",
+      false
+    ],
+    "keyProviders": [
+      "div",
+      "",
+      false
+    ],
+    "keyRetry": [
+      "button",
+      "",
+      false
+    ],
+    "keyTitle": [
+      "h1",
+      "",
+      false
+    ],
+    "knowledgeBtn": [
+      "button",
+      "",
+      false
+    ],
+    "knowledgeDialog": [
+      "dialog",
+      "",
+      false
+    ],
+    "knowledgeFile": [
+      "input",
+      "",
+      false
+    ],
+    "knowledgeReadOnly": [
+      "p",
+      "",
+      true
+    ],
+    "knowledgeSubjectLabel": [
+      "div",
+      "",
+      false
+    ],
+    "lengthHint": [
+      "small",
+      "",
+      false
+    ],
+    "libraryForm": [
+      "form",
+      "",
+      false
+    ],
+    "libraryHeading": [
+      "strong",
+      "",
+      false
+    ],
+    "libraryOnline": [
+      "input",
+      "",
+      false
+    ],
+    "libraryQuery": [
+      "input",
+      "查找法律或案例",
+      false
+    ],
+    "libraryResults": [
+      "div",
+      "",
+      false
+    ],
+    "libraryStatus": [
+      "small",
+      "",
+      false
+    ],
+    "localModels": [
+      "section",
+      "",
+      false
+    ],
+    "loginBtn": [
+      "button",
+      "",
+      false
+    ],
+    "loginError": [
+      "p",
+      "",
+      false
+    ],
+    "loginForm": [
+      "form",
+      "",
+      false
+    ],
+    "loginPassword": [
+      "input",
+      "",
+      false
+    ],
+    "loginScreen": [
+      "section",
+      "",
+      false
+    ],
+    "loginUsername": [
+      "input",
+      "",
+      false
+    ],
+    "logoutBtn": [
+      "button",
+      "",
+      false
+    ],
+    "manageKeys": [
+      "button",
+      "",
+      false
+    ],
+    "manualTeaching": [
+      "button",
+      "",
+      false
+    ],
+    "maxTokens": [
+      "input",
+      "",
+      false
+    ],
+    "maxTokensValue": [
+      "output",
+      "",
+      false
+    ],
+    "modeHeading": [
+      "span",
+      "",
+      false
+    ],
+    "modelHint": [
+      "p",
+      "",
+      false
+    ],
+    "modelInfo": [
+      "button",
+      "模型与对话设置",
+      false
+    ],
+    "modelListTitle": [
+      "h3",
+      "",
+      false
+    ],
+    "modelName": [
+      "span",
+      "",
+      false
+    ],
+    "modelNotice": [
+      "div",
+      "",
+      false
+    ],
+    "modelRefresh": [
+      "button",
+      "",
+      false
+    ],
+    "modelRows": [
+      "div",
+      "",
+      false
+    ],
+    "modelSuggestions": [
+      "datalist",
+      "",
+      false
+    ],
+    "modelSwitch": [
+      "select",
+      "",
+      false
+    ],
+    "modelSwitchRow": [
+      "label",
+      "",
+      false
+    ],
+    "moreTasks": [
+      "button",
+      "",
+      false
+    ],
+    "myAgentsBtn": [
+      "button",
+      "",
+      false
+    ],
+    "newAgentBtn": [
+      "button",
+      "",
+      false
+    ],
+    "newChatBtn": [
+      "button",
+      "",
+      false
+    ],
+    "newKey": [
+      "kbd",
+      "",
+      false
+    ],
+    "openKeyPage": [
+      "button",
+      "",
+      false
+    ],
+    "personal-activate": [
+      "button",
+      "",
+      false
+    ],
+    "personal-connect": [
+      "button",
+      "",
+      false
+    ],
+    "personal-models": [
+      "button",
+      "",
+      false
+    ],
+    "personalChoices": [
+      "select",
+      "服务商模型目录",
+      false
+    ],
+    "personalControls": [
+      "fieldset",
+      "",
+      false
+    ],
+    "personalEmpty": [
+      "p",
+      "",
+      false
+    ],
+    "personalLocal": [
+      "button",
+      "",
+      false
+    ],
+    "personalModel": [
+      "input",
+      "",
+      false
+    ],
+    "personalNotice": [
+      "div",
+      "",
+      false
+    ],
+    "personalPanel": [
+      "details",
+      "",
+      false
+    ],
+    "personalProvider": [
+      "select",
+      "已配置的 API 服务",
+      false
+    ],
+    "personalStream": [
+      "input",
+      "",
+      false
+    ],
+    "previewAgentPageBtn": [
+      "button",
+      "",
+      false
+    ],
+    "publicKnowledgeControl": [
+      "label",
+      "",
+      true
+    ],
+    "publishAgentDraftBtn": [
+      "button",
+      "",
+      true
+    ],
+    "recentHistoryHeading": [
+      "h2",
+      "",
+      false
+    ],
+    "registerBtn": [
+      "button",
+      "",
+      false
+    ],
+    "registerError": [
+      "p",
+      "",
+      false
+    ],
+    "registerForm": [
+      "form",
+      "",
+      true
+    ],
+    "registerPassword": [
+      "input",
+      "",
+      false
+    ],
+    "registerPasswordConfirm": [
+      "input",
+      "",
+      false
+    ],
+    "registerUsername": [
+      "input",
+      "",
+      false
+    ],
+    "repairChoice": [
+      "label",
+      "",
+      false
+    ],
+    "roundsLabel": [
+      "label",
+      "",
+      false
+    ],
+    "searchHeading": [
+      "h2",
+      "",
+      false
+    ],
+    "sendBtn": [
+      "button",
+      "发送消息",
+      false
+    ],
+    "settingsBtn": [
+      "button",
+      "模型与对话设置",
+      false
+    ],
+    "settingsHeading": [
+      "h2",
+      "",
+      false
+    ],
+    "shareBody": [
+      "div",
+      "",
+      false
+    ],
+    "shareCancel": [
+      "button",
+      "",
+      false
+    ],
+    "shareClose": [
+      "button",
+      "关闭",
+      false
+    ],
+    "shareConfirm": [
+      "button",
+      "",
+      false
+    ],
+    "shareStatus": [
+      "p",
+      "",
+      false
+    ],
+    "shareTitle": [
+      "h2",
+      "",
+      false
+    ],
+    "shareTotal": [
+      "span",
+      "",
+      false
+    ],
+    "showRegisterBtn": [
+      "button",
+      "",
+      false
+    ],
+    "sidebar": [
+      "aside",
+      "工作空间导航",
+      false
+    ],
+    "sidebarScrim": [
+      "button",
+      "收起侧栏",
+      false
+    ],
+    "sidebarUserAvatar": [
+      "span",
+      "",
+      false
+    ],
+    "sidebarUsername": [
+      "strong",
+      "",
+      false
+    ],
+    "sourceList": [
+      "div",
+      "",
+      false
+    ],
+    "stage": [
+      "section",
+      "法学对话",
+      false
+    ],
+    "statusDot": [
+      "span",
+      "",
+      false
+    ],
+    "statusText": [
+      "p",
+      "",
+      false
+    ],
+    "stopReply": [
+      "button",
+      "停止生成",
+      false
+    ],
+    "studioBack": [
+      "button",
+      "",
+      false
+    ],
+    "studioBar": [
+      "header",
+      "",
+      false
+    ],
+    "studioBudget": [
+      "select",
+      "本次自动修复次数",
+      false
+    ],
+    "studioCanvas": [
+      "div",
+      "",
+      false
+    ],
+    "studioDirect": [
+      "button",
+      "",
+      false
+    ],
+    "studioDraft": [
+      "button",
+      "",
+      false
+    ],
+    "studioEmpty": [
+      "div",
+      "",
+      false
+    ],
+    "studioExplain": [
+      "button",
+      "",
+      true
+    ],
+    "studioFinal": [
+      "details",
+      "",
+      false
+    ],
+    "studioHistory": [
+      "section",
+      "",
+      true
+    ],
+    "studioHistoryStatus": [
+      "div",
+      "",
+      false
+    ],
+    "studioHistoryTab": [
+      "button",
+      "",
+      false
+    ],
+    "studioIdeas": [
+      "details",
+      "",
+      false
+    ],
+    "studioKeep": [
+      "button",
+      "",
+      false
+    ],
+    "studioLocks": [
+      "details",
+      "",
+      false
+    ],
+    "studioManual": [
+      "button",
+      "",
+      false
+    ],
+    "studioMessages": [
+      "div",
+      "制作对话",
+      false
+    ],
+    "studioNotice": [
+      "div",
+      "",
+      true
+    ],
+    "studioPreview": [
+      "section",
+      "",
+      false
+    ],
+    "studioPublish": [
+      "button",
+      "",
+      false
+    ],
+    "studioRedo": [
+      "button",
+      "重做",
+      false
+    ],
+    "studioRefresh": [
+      "button",
+      "",
+      false
+    ],
+    "studioRight": [
+      "section",
+      "",
+      false
+    ],
+    "studioSaved": [
+      "div",
+      "",
+      false
+    ],
+    "studioScope": [
+      "select",
+      "",
+      false
+    ],
+    "studioScopeBar": [
+      "div",
+      "",
+      true
+    ],
+    "studioScopeHint": [
+      "small",
+      "",
+      false
+    ],
+    "studioSettings": [
+      "section",
+      "",
+      true
+    ],
+    "studioSetup": [
+      "div",
+      "",
+      false
+    ],
+    "studioStart": [
+      "button",
+      "",
+      false
+    ],
+    "studioState": [
+      "span",
+      "",
+      false
+    ],
+    "studioSummary": [
+      "div",
+      "",
+      true
+    ],
+    "studioTabs": [
+      "nav",
+      "制作与试用",
+      false
+    ],
+    "studioThread": [
+      "section",
+      "",
+      false
+    ],
+    "studioTimeline": [
+      "div",
+      "",
+      false
+    ],
+    "studioTitle": [
+      "strong",
+      "",
+      false
+    ],
+    "studioTrial": [
+      "section",
+      "",
+      true
+    ],
+    "studioUndo": [
+      "button",
+      "撤销",
+      false
+    ],
+    "studioUndoBar": [
+      "span",
+      "",
+      false
+    ],
+    "studyHeading": [
+      "h1",
+      "",
+      false
+    ],
+    "studyIntro": [
+      "section",
+      "",
+      false
+    ],
+    "studyShortcuts": [
+      "div",
+      "",
+      false
+    ],
+    "taskDialog": [
+      "dialog",
+      "",
+      false
+    ],
+    "tasksHeading": [
+      "h2",
+      "",
+      false
+    ],
+    "teach-export": [
+      "input",
+      "",
+      false
+    ],
+    "teach-hints": [
+      "input",
+      "",
+      false
+    ],
+    "teach-records": [
+      "input",
+      "",
+      false
+    ],
+    "teach-rounds": [
+      "select",
+      "",
+      false
+    ],
+    "teach-search": [
+      "input",
+      "",
+      false
+    ],
+    "teachingAdd": [
+      "button",
+      "",
+      false
+    ],
+    "teachingBase": [
+      "details",
+      "",
+      true
+    ],
+    "teachingBuild": [
+      "button",
+      "",
+      false
+    ],
+    "teachingCard": [
+      "section",
+      "",
+      true
+    ],
+    "teachingChat": [
+      "button",
+      "",
+      true
+    ],
+    "teachingChecks": [
+      "details",
+      "",
+      false
+    ],
+    "teachingComponents": [
+      "fieldset",
+      "",
+      true
+    ],
+    "teachingCount": [
+      "div",
+      "",
+      false
+    ],
+    "teachingFields": [
+      "div",
+      "",
+      false
+    ],
+    "teachingKnowledge": [
+      "input",
+      "",
+      false
+    ],
+    "teachingLimits": [
+      "div",
+      "",
+      false
+    ],
+    "teachingMode": [
+      "select",
+      "",
+      false
+    ],
+    "teachingModeHint": [
+      "small",
+      "",
+      false
+    ],
+    "teachingOrigin": [
+      "span",
+      "",
+      false
+    ],
+    "teachingOriginal": [
+      "details",
+      "",
+      false
+    ],
+    "teachingProgress": [
+      "div",
+      "",
+      true
+    ],
+    "topK": [
+      "input",
+      "",
+      false
+    ],
+    "topKValue": [
+      "output",
+      "",
+      false
+    ],
+    "trialClear": [
+      "button",
+      "",
+      false
+    ],
+    "trialForm": [
+      "form",
+      "",
+      false
+    ],
+    "trialInput": [
+      "textarea",
+      "试用消息",
+      false
+    ],
+    "trialLog": [
+      "div",
+      "试用消息",
+      false
+    ],
+    "trialStatus": [
+      "p",
+      "",
+      false
+    ],
+    "uploadForm": [
+      "form",
+      "",
+      false
+    ],
+    "usePublicKnowledge": [
+      "input",
+      "",
+      false
+    ],
+    "useRag": [
+      "input",
+      "",
+      false
+    ],
+    "userInput": [
+      "textarea",
+      "法学问题",
+      false
+    ],
+    "zhBtn": [
+      "button",
+      "",
+      false
+    ]
+  },
+  "events": {
+    "app/backend/app/teaching_assets/explain.js": [],
+    "app/backend/app/teaching_assets/practice.js": [],
+    "app/backend/app/teaching_assets/script.js": [],
+    "app/backend/app/teaching_assets/sides.js": [],
+    "app/backend/app/teaching_assets/tools.js": [],
+    "app/frontend/agent-share.js": [],
+    "app/frontend/app.js": [
+      "DOMContentLoaded",
+      "beforeunload",
+      "cancel",
+      "change",
+      "close",
+      "dragenter",
+      "dragleave",
+      "dragover",
+      "drop",
+      "keydown",
+      "message",
+      "paste"
+    ],
+    "app/frontend/keys.js": [
+      "hashchange",
+      "pagehide"
+    ],
+    "app/frontend/personal.js": [
+      "close",
+      "pagehide"
+    ],
+    "app/frontend/workspace/sdk.js": [],
+    "app/frontend/workspace/studio-check.js": [
+      "abort",
+      "error",
+      "load",
+      "message",
+      "unhandledrejection"
+    ],
+    "app/frontend/workspace/studio-history.js": [
+      "click"
+    ],
+    "app/frontend/workspace/studio-progress.js": [],
+    "app/frontend/workspace/studio.js": [
+      "change",
+      "input"
+    ],
+    "app/frontend/workspace/teaching.js": [
+      "input",
+      "keydown"
+    ],
+    "app/frontend/workspace_markdown_runtime.js": [
+      "click"
+    ]
+  },
+  "keys": {
+    "app/backend/app/teaching_assets/explain.js": [],
+    "app/backend/app/teaching_assets/practice.js": [],
+    "app/backend/app/teaching_assets/script.js": [],
+    "app/backend/app/teaching_assets/sides.js": [],
+    "app/backend/app/teaching_assets/tools.js": [],
+    "app/frontend/agent-share.js": [],
+    "app/frontend/app.js": [
+      "Enter",
+      "Escape"
+    ],
+    "app/frontend/keys.js": [],
+    "app/frontend/personal.js": [],
+    "app/frontend/workspace/sdk.js": [],
+    "app/frontend/workspace/studio-check.js": [],
+    "app/frontend/workspace/studio-history.js": [],
+    "app/frontend/workspace/studio-progress.js": [],
+    "app/frontend/workspace/studio.js": [
+      "Enter"
+    ],
+    "app/frontend/workspace/teaching.js": [
+      "Enter"
+    ],
+    "app/frontend/workspace_markdown_runtime.js": []
+  },
+  "release": "4b0324f62681633d33ce5dd78ff60ea4197a8428",
+  "routes": {
+    "app/backend/app/agent_share.py": [
+      [
+        "get",
+        "/{agent_id}/share-preview"
+      ],
+      [
+        "post",
+        "/{agent_id}/export"
+      ],
+      [
+        "post",
+        "/import/preview"
+      ],
+      [
+        "post",
+        "/import/confirm"
+      ]
+    ],
+    "app/backend/app/main.py": [
+      [
+        "post",
+        "/api/images"
+      ],
+      [
+        "get",
+        "/api/images/{image_id}"
+      ],
+      [
+        "get",
+        "/api/agent-backgrounds/{image_id}"
+      ],
+      [
+        "get",
+        "/api/conversations/{conversation_id}/images/{image_id}"
+      ],
+      [
+        "delete",
+        "/api/images/{image_id}"
+      ],
+      [
+        "post",
+        "/api/auth/login"
+      ],
+      [
+        "post",
+        "/api/auth/register"
+      ],
+      [
+        "get",
+        "/api/auth/me"
+      ],
+      [
+        "get",
+        "/api/subjects"
+      ],
+      [
+        "get",
+        "/api/workspace/capabilities"
+      ],
+      [
+        "get",
+        "/api/agents"
+      ],
+      [
+        "post",
+        "/api/agents"
+      ],
+      [
+        "post",
+        "/api/agents/teaching/plan"
+      ],
+      [
+        "post",
+        "/api/agents/teaching/trial"
+      ],
+      [
+        "post",
+        "/api/agents/teaching/base"
+      ],
+      [
+        "post",
+        "/api/agents/teaching/page"
+      ],
+      [
+        "post",
+        "/api/agents/teaching/patch"
+      ],
+      [
+        "post",
+        "/api/agents/build-preview"
+      ],
+      [
+        "post",
+        "/api/agents/{agent_id}/refine-preview"
+      ],
+      [
+        "post",
+        "/api/agents/{agent_id}/patch-preview"
+      ],
+      [
+        "get",
+        "/api/agents/{agent_id}"
+      ],
+      [
+        "patch",
+        "/api/agents/{agent_id}"
+      ],
+      [
+        "get",
+        "/api/agents/{agent_id}/versions"
+      ],
+      [
+        "get",
+        "/api/agents/{agent_id}/versions/{version_id}"
+      ],
+      [
+        "get",
+        "/api/agents/{agent_id}/versions/{version_id}/diff"
+      ],
+      [
+        "post",
+        "/api/agents/{agent_id}/versions/{version_id}/restore"
+      ],
+      [
+        "post",
+        "/api/agents/{agent_id}/publish"
+      ],
+      [
+        "post",
+        "/api/agents/{agent_id}/copy"
+      ],
+      [
+        "delete",
+        "/api/agents/{agent_id}"
+      ],
+      [
+        "get",
+        "/api/agents/{agent_id}/knowledge"
+      ],
+      [
+        "post",
+        "/api/agents/{agent_id}/knowledge"
+      ],
+      [
+        "delete",
+        "/api/agents/{agent_id}/knowledge"
+      ],
+      [
+        "post",
+        "/api/conversations"
+      ],
+      [
+        "get",
+        "/api/conversations"
+      ],
+      [
+        "get",
+        "/api/conversations/{conversation_id}"
+      ],
+      [
+        "post",
+        "/api/conversations/{conversation_id}/workspace/actions"
+      ],
+      [
+        "patch",
+        "/api/conversations/{conversation_id}"
+      ],
+      [
+        "patch",
+        "/api/conversations/{conversation_id}/stage"
+      ],
+      [
+        "delete",
+        "/api/conversations/{conversation_id}"
+      ],
+      [
+        "get",
+        "/api/conversations/{conversation_id}/export"
+      ],
+      [
+        "get",
+        "/api/healthz"
+      ],
+      [
+        "get",
+        "/api/health"
+      ],
+      [
+        "get",
+        "/api/models"
+      ],
+      [
+        "put",
+        "/api/models/current"
+      ],
+      [
+        "post",
+        "/api/models/download"
+      ],
+      [
+        "get",
+        "/api/models/download"
+      ],
+      [
+        "post",
+        "/api/models/cancel"
+      ],
+      [
+        "post",
+        "/api/knowledge/library/search"
+      ],
+      [
+        "put",
+        "/api/knowledge/library"
+      ],
+      [
+        "delete",
+        "/api/knowledge/library/cache"
+      ],
+      [
+        "get",
+        "/api/knowledge/status"
+      ],
+      [
+        "post",
+        "/api/java/run"
+      ],
+      [
+        "post",
+        "/api/knowledge/upload"
+      ],
+      [
+        "post",
+        "/api/chat"
+      ],
+      [
+        "post",
+        "/api/feedback"
+      ]
+    ],
+    "app/backend/app/personal_api.py": [
+      [
+        "get",
+        "/{provider}/reference"
+      ],
+      [
+        "get",
+        "/profiles"
+      ],
+      [
+        "get",
+        "/keys"
+      ],
+      [
+        "post",
+        "/restore"
+      ],
+      [
+        "post",
+        "/local"
+      ],
+      [
+        "post",
+        "/{provider}/{action}"
+      ]
+    ],
+    "app/backend/app/studio_progress.py": [
+      [
+        "get",
+        ""
+      ],
+      [
+        "post",
+        ""
+      ],
+      [
+        "get",
+        "/{key}"
+      ],
+      [
+        "delete",
+        "/{key}"
+      ]
+    ]
+  },
+  "storage": {
+    "app/backend/app/teaching_assets/explain.js": [],
+    "app/backend/app/teaching_assets/practice.js": [],
+    "app/backend/app/teaching_assets/script.js": [],
+    "app/backend/app/teaching_assets/sides.js": [],
+    "app/backend/app/teaching_assets/tools.js": [],
+    "app/frontend/agent-share.js": [],
+    "app/frontend/app.js": [
+      "\"gemma4_auth\""
+    ],
+    "app/frontend/keys.js": [],
+    "app/frontend/personal.js": [],
+    "app/frontend/workspace/sdk.js": [],
+    "app/frontend/workspace/studio-check.js": [],
+    "app/frontend/workspace/studio-history.js": [],
+    "app/frontend/workspace/studio-progress.js": [],
+    "app/frontend/workspace/studio.js": [],
+    "app/frontend/workspace/teaching.js": [],
+    "app/frontend/workspace_markdown_runtime.js": []
+  }
+}

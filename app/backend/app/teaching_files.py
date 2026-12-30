@@ -16,6 +16,7 @@ from .agent_builder import _generated_capabilities
 from .agent_builder_staged import _safe_parse
 from .agent_spec import WorkspaceCapability, WorkspaceDataField, WorkspacePage
 from .studio_edits import BuildIssue, _Markup
+from .workspace_capabilities import CAPABILITY_REGISTRY
 from .workspace_contract_check import (
     ParserUnavailable, css_issues, fix_css_newlines, fix_script_newlines, modal_offset, script_code, script_syntax_error,
 )
@@ -64,18 +65,44 @@ class ScriptRepair(BaseModel):
     script_js: str = Field(min_length=1, max_length=16000)
 
 
-def output_rules(paths):
-    blocks = "\n".join(f"<<<FILE {name}>>>\n{SECTIONS[name]}\n<<<END>>>" for name in paths)
+def operation_intent(prompt, kind):
+    """Conservative hint for literal API names, independent of model-authored files."""
+    intent = None
+    for clause in re.split(r"[，。；,;\n]|但|改为", prompt):
+        match = re.search(rf"(?<![a-zA-Z0-9_]){re.escape(kind)}(?![a-zA-Z0-9_])", clause)
+        if match:
+            negative = r"不要|不必|不需|不调用|不用|不允许|不使用|不再|禁止|无需|取消|移除|禁用|去掉|拒绝|关闭|避免|别用|仅介绍|仅解释"
+            intent = not bool(re.search(negative, clause[:match.start()]) or
+                              re.match(r"\s*(?:禁用|不需要|不要|取消|关闭|禁止)", clause[match.end():]))
+    return intent
+
+
+def requested_operations(prompt):
+    """Only illustrate affirmative, literal operation names. Never grant them."""
+    return [kind for kind in CAPABILITY_REGISTRY if operation_intent(prompt, kind)]
+
+
+def output_rules(paths, prompt=""):
+    examples = dict(SECTIONS)
+    kinds = requested_operations(prompt)
+    if MANIFEST in paths and kinds:
+        examples[MANIFEST] = json.dumps(dict(
+            capabilities=[dict(id=k, kind=k, label=CAPABILITY_REGISTRY[k].label) for k in kinds],
+            data_fields=[dict(key="title", label="标题")] if "save_record" in kinds else [],
+            required_capabilities=[], summary="一句话说明"), ensure_ascii=False, separators=(",", ":"))
+    blocks = "\n".join(f"<<<FILE {name}>>>\n{examples[name]}\n<<<END>>>" for name in paths)
     return """
 按以下格式一次输出列出的文件，每个标记独占一行，不输出说明和 Markdown 围栏。
 源码直接写原文和真实换行，无需 JSON 转义。只有 manifest.json 使用 JSON。
-仅本地操作时保持三个数组为空。调用模型时 capabilities 填 [{"id":"generate_text","kind":"generate_text","label":"讲解"}]，脚本使用相同 id。
+仅本地交互时保持三个数组为空，不调用平台操作。清单结构仅为示例，只声明方案实际需要的操作。每项包含 id、kind、label，脚本使用声明的 id。修复时保留原有自定义 id。
 没有持久化记录时 data_fields 必须是 []。已支持的能力不放入 required_capabilities。summary 必须填写。
 优先使用 window.agentSDK。每种操作用 window.agentSDK.操作类型('声明的id',参数)，与 agentAction 参数和返回值相同。
 window.agentSDK.values() 读取具名表单，window.agentSDK.markdown(div,text) 展示 Markdown。
 点击按钮时检查空输入，再调用 window.agentSDK.run(button,statusElement,async()=>{ /* 请求和展示 */ }) 管理等待、重复点击、错误和恢复。
 模型分析要传当前输入，示例 const r=await window.agentSDK.generate_text('generate_text',{prompt:'分析',context:JSON.stringify(values)});output.value=r.text;
-模型输出另存到可编辑的 textarea，不加 readonly。单步文字生成页给主要输入、按钮、结果分别加 data-agent-input、data-agent-submit、data-agent-result 属性。操作按钮默认启用，在点击时检查空输入。模型调用时禁用按钮，finally 恢复。
+模型输出另存到可编辑的 textarea，不加 readonly。单步文字生成页给主要输入、按钮、结果分别加 data-agent-input、data-agent-submit、data-agent-result 属性。操作按钮默认启用，在点击时检查空输入。使用 SDK.run 时禁止自行禁用按钮，否则回调会被跳过。仅在未使用 run 时手动禁用并在 finally 恢复。
+保存记录用 {data:{字段名:字段值}}，字段名与 data_fields 一致。list_records 返回对象，遍历 result.records，读取每条 record.data 中的字段。导出用 {content:当前全文,filename:文件名}。
+严格遵守题目数量和轮次，包括最后一题后的结束、计分和重练。
 沙箱不支持 alert、prompt、confirm。涉及编辑时回填原输入框，确认保存后再更新记录。
 使用 addEventListener 绑定事件，禁止内联事件。使用 createElement 和 textContent 展示输入，不将用户内容插入 innerHTML。
 保留所有未要求修改的文件和控件标识。只输出下方列出的文件。
@@ -148,6 +175,23 @@ def read_files(result, paths, files):
         raise file_error("file.size", invalid, "文件为空或超出长度限制。")
     if missing:
         raise file_error("file.missing", missing, "缺少必需的文件。")
+
+
+def check_manifest_repair(retry, files, prompt):
+    """Reject unrelated grants or remapped IDs before caching a repaired manifest."""
+    old = _safe_parse(retry.files[MANIFEST], Manifest)
+    try:
+        new = _safe_parse(files[MANIFEST], Manifest)
+    except (ValueError, TypeError, RecursionError):
+        # Retain the original for the next attempt, including its permission ceiling.
+        raise file_error("file.scope", MANIFEST, "请保留原清单结构，只补齐缺少的操作。") from None
+    before = {(c.id, c.kind) for c in old.capabilities}
+    after = {(c.id, c.kind) for c in new.capabilities}
+    allowed = set(requested_operations(prompt))
+    allowed.add(retry.reason.removeprefix("missing_").removesuffix("_capability"))
+    if (not before <= after or any(kind not in allowed for _, kind in after - before)
+            or new.required_capabilities != old.required_capabilities):
+        raise file_error("file.scope", MANIFEST, "补齐清单时不得修改原操作或加入无关能力。")
 
 
 def assemble_files(files):

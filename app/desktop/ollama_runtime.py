@@ -61,8 +61,12 @@ def find_runtime(private=None):
 
 
 def install_runtime(private, progress):
+    # The source-built Flutter client uses the same verified release archives.
+    assets = os.environ.get("LAD_ASSETS") if not getattr(sys, "frozen", False) else None
     if WINDOWS:
         installer = Path(sys.executable).resolve().parent.parent / "OllamaSetup.exe"
+        if assets:
+            installer = Path(assets) / installer.name
         progress("正在校验随包提供的 Ollama")
         check_asset(installer, WIN_SHA)
         progress("正在从安装包安装 Ollama")
@@ -76,6 +80,8 @@ def install_runtime(private, progress):
     if tuple(map(int, platform.mac_ver()[0].split(".")[:2])) < (14, 0):
         raise ValueError("随包 Ollama 需要 macOS 14.0 或更高版本。")
     archive = Path(sys.executable).resolve().parents[1] / "Resources/Ollama-darwin.zip"
+    if assets:
+        archive = Path(assets) / archive.name
     progress("正在校验随包提供的 Ollama")
     check_asset(archive, MAC_SHA)
     private.mkdir(parents=True, exist_ok=True)

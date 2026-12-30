@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import date, datetime
 from functools import lru_cache
 import hashlib
@@ -15,6 +16,7 @@ import time
 import httpx
 
 from .rag import RetrievedChunk
+from . import case_index
 
 BASES = (
     "https://cdn.jsdelivr.net/gh/lttxzmj/chinese-law-dataset@master",
@@ -77,13 +79,102 @@ def titles():
                   key=lambda row: -len(row[0]))
 
 
+CASE_REQUEST = re.compile(r"案例|判例|案件|裁判文书")
+LAW_REQUEST = re.compile(r"法条|条文|法律依据|法律规定|法规|条款")
+FOLLOWUP = re.compile(
+    r"(?:请|麻烦|你能|能否|可以|直接|还有|有没有|有|再|另|换|继续|来|举|推荐|提供|不同|别|其他|类似|相似|同类|不一样|帮我|给我|为我|就此|上面|这个|该|相关|的|真实|典型|"
+    r"联网|上网|在线|搜索|检索|查找|查询|查|搜|找|一下|一找|一查|一个|几个|一份|"
+    r"指导性?|公报|案例|判例|法条|条文|法律依据|原文|出处|来源|并讲解|吗|吧|呢|[，。！？?,!])++"
+)
+NO_CONTEXT = "请补充要查找的主题、案名或编号。法律库仅检索内置目录，未搜索全网。"
+
+
+def wants_case(query):
+    return bool(CASE_REQUEST.search(re.sub(r"(?:不要|无需|不用|不需要)(?:找|查)?案例", "", query)))
+
+
+def wants_law(query):
+    return bool(ARTICLE.search(query) or LAW_REQUEST.search(
+        re.sub(r"(?:不要|无需|不用|不需要)(?:找|查)?(?:法条|条文)", "", query)))
+
+
+def followup(query):
+    query = compact(query[:2000])
+    if len(query) <= 80 and re.fullmatch(
+            r"(?:最好是|最好|要求|最后|最终|有没有|再找一个|类似的|但是|而且|涉及|发生在|的|实施|作案|被|判处|判|未成年人|未|没有|"
+            r"共同犯罪|共同作案|缓刑|无罪|实刑|学校|校园|网吧|超市|宿舍|[，。！？?,!])++", query
+    ) and re.search("未成年人|共同犯罪|共同作案|缓刑|无罪|实刑|网吧", query):
+        return True
+    if len(query) <= 80 and re.fullmatch(
+            r"(?:那|请问|请|有没有|有无|有|能否|是否|还有|发生在|在|关于|涉及|这个案子|这个|该案|本案|这起案件|"
+            r"法院|最终|最后|后来|具体|判了|是什么|是|怎么|如何|判决|判刑|判|裁判结果|裁判理由|判罚|判的|量刑|"
+            r"大学校园|高校|校园|学校|宿舍|入室|超市|公交车|网络|未成年人|大学生|基本案情|案情|里|中|的|案例|呢|吗|[，。！？?,!])++", query
+    ) and re.search(r"判|量刑|案情|校园|高校|学校|宿舍|入室|超市|公交车|网络|未成年人|大学生", query):
+        return True
+    return bool(len(query) <= 80 and FOLLOWUP.fullmatch(query)
+                and re.search(r"查|找|搜|类似|相似|再给我|换一个|再来|另一个|再举|有别的|检索|案例|判例|法条|条文|依据|原文|出处|来源", query))
+
+
+def contextual_query(question, history):
+    """Resolve only short, explicit continuations of consecutive user turns."""
+    query = compact(question[:2000])
+    if not followup(query):
+        return query
+    for message in reversed(history):
+        if message["role"] != "user":
+            continue
+        previous = compact(message["content"][:2000])
+        if followup(previous):
+            if not (wants_case(query) or wants_law(query)):
+                query = previous
+            continue
+        if not select(previous, False) and not (wants_case(query) and topic_cases(previous)):
+            return query
+        if GUIDE.search(previous):
+            return previous
+        if wants_law(query) or wants_case(query):
+            previous = CASE_REQUEST.sub("", LAW_REQUEST.sub("", previous))
+            return previous + "，" + query
+        return previous
+    return query
+
+
+def topic_cases(query):
+    # Only complete topic phrases or known legal terms qualify, never a loose
+    # character overlap with a party name. Rank before fetching any documents.
+    phrases = re.split(
+        r"请|帮我|为我|给我|查找|查询|检索|搜索|找|举|推荐|讲解|分析|关于|涉及|有关|相关|"
+        r"一个|一则|一起|几个|个|典型|真实|指导性?|公报|案例|判例|案件|裁判文书|的|与|和|[，。、？！：]", query)
+    topics = {p for p in phrases if len(p) >= 3 or p in {"盗窃", "诈骗", "抢劫", "侵权", "工伤", "借贷"}}
+    topics.update(p.removesuffix("罪") for p in tuple(topics) if p.endswith("罪"))
+    for pattern in TOPICS.values():
+        topics.update(re.findall(pattern, query))
+    if not topics:
+        return []
+    candidates = []
+    guiding_only = re.search(r"指导性?案例", query)
+    for title, _, key in titles():
+        if key.startswith("laws/") or ("公报案例" in query and not key.startswith("gazette-")):
+            continue
+        if guiding_only and not key.startswith("guiding-"):
+            continue
+        length = max((len(p) for p in topics if p in title), default=0)
+        if length:
+            candidates.append((-length, not key.startswith("guiding-"), len(title), key))
+    return [item[-1] for item in sorted(candidates)[:2]]
+
+
 def select(query, manual):
     """Prefer explicit references. Never construct a URL from free-form input."""
     guide = GUIDE.search(query)
+    matches = []
     if guide:
         key = f"guiding-cases/guiding-{number(guide[1])}"
-        return [key] if key in catalog() else []
-    matches = []
+        if key not in catalog():
+            return []
+        if not wants_law(query):
+            return [key]
+        matches.append(key)
     rest = query
     for title, case_no, key in titles():
         if title in rest or (len(case_no) > 6 and case_no in rest):
@@ -91,17 +182,49 @@ def select(query, manual):
             rest = rest.replace(title, "")
             if case_no:
                 rest = rest.replace(case_no, "")
+    cases = [k for k in matches if not k.startswith("laws/")]
+    laws = [k for k in matches if k.startswith("laws/")]
+    if not laws:
+        laws = ["laws/" + slug for slug, pattern in TOPICS.items() if re.search(pattern, query)][:1]
+    if cases or wants_case(query):
+        cases = cases or topic_cases(query)
+        if wants_law(query) or (cases and any(k in matches for k in laws)):
+            return cases[:1] + laws[:1]
+        return cases[:2]
     if matches:
         return matches[:2]
-    for slug, pattern in TOPICS.items():
-        if re.search(pattern, query):
-            return ["laws/" + slug]
-    if manual:
+    if manual and not wants_law(query):
         part = ARTICLE.sub("", query).removeprefix("公报案例")
         if len(part) >= 3:
-            return [key for title, _, key in reversed(titles()) if part in title
-                    and ("公报案例" not in query or key.startswith("gazette-"))][:2]
-    return []
+            partial = [key for title, _, key in reversed(titles()) if part in title
+                       and ("公报案例" not in query or key.startswith("gazette-"))][:2]
+            if partial:
+                return partial
+    return laws
+
+
+def merge_evidence(library, other, limit):
+    """Keep one requested case and its companion statute before score ranking."""
+    # Structured single-case sections are already in requested reading order.
+    single_case = len({r.doc_id for r in library if r.document_type == "case"}) == 1
+    if not single_case or library[0].document_type != "case":
+        library = sorted(library, key=lambda row: -row.score)
+    priority = []
+    for kind in ("case", "law"):
+        best = next((row for row in library if row.document_type == kind), None)
+        if best and (kind == "case" or priority or best.score == 1):
+            priority.append(best)
+    if single_case and priority and priority[0].document_type == "case":
+        priority.extend(row for row in library if row.doc_id == priority[0].doc_id)
+    result, seen = [], set()
+    for row in priority + sorted(library + other, key=lambda r: -r.score):
+        if len(result) >= limit:
+            break
+        fingerprint = " ".join(row.text.lower().split())
+        if fingerprint and fingerprint not in seen:
+            result.append(row)
+            seen.add(fingerprint)
+    return result
 
 
 def valid(data, key):
@@ -215,14 +338,95 @@ def passages(doc, key, query, stamp):
             score = max(rank(paragraph, query, words), .99 if field == "gist" else .6 / (i+1))
             rows.append(RetrievedChunk(
                 chunk_id=f"{key}/{field}/{i}", doc_id=key, source_file=f"{label} · {title}",
-                location=location, text=excerpt(paragraph), score=round(score, 3), document_type="case",
+                location=(f"{location} · 第{i*10+1}–{min(i*10+10, len(doc[field]))}段" if field == "body"
+                          else f"{location} · 第{i+1}段"), text=excerpt(paragraph), score=round(score, 3), document_type="case",
                 jurisdiction="中华人民共和国", source=online, knowledge_scope="library",
             ))
     return rows
 
 
+def matched_sections(doc, rows, plan):
+    """Surface the matching original paragraph even beyond the default excerpt."""
+    if not rows:
+        return rows
+    focus = case_index.focus_text(plan.description or plan.local)
+    words = set(case_index.grams(focus))
+    if not words:
+        return rows
+    key = rows[0].doc_id
+    def relevance(text):
+        return sum(w in text for w in words) + 3 * sum(w in text for w in plan.filters)
+
+    def passage(field, i, text, label):
+        # Centre long excerpts on the densest matching window.
+        offset = max(range(0, max(1, len(text)-800), 850), key=lambda j: relevance(text[j:j+1600]))
+        snippet = ("…（节选）" if offset else "") + excerpt(text[offset:])
+        return replace(rows[0], text=snippet, chunk_id=f"{key}/{field}/{i}",
+                       location=f"{label} · 第{i+1}段", score=.98)
+
+    if "body" in doc:
+        ranked = sorted(enumerate(doc["body"]), key=lambda pair: -relevance(pair[1]))
+        return [passage("body", i, t, doc.get("caseNumber") or "裁判文书")
+                for i, t in ranked if t.strip()][:10]
+    for field, label in (("facts", "基本案情"), ("reasoning", "裁判理由"), ("result", "裁判结果")):
+        if not doc[field]:
+            continue
+        i, value = max(enumerate(doc[field]), key=lambda pair: relevance(pair[1]))
+        if relevance(value) and value not in excerpt("\n".join(doc[field])):
+            rows = [r for r in rows if f"/{field}/" not in r.chunk_id]
+            rows.append(passage(field, i, value, label))
+    return rows
+
+
 def excerpt(text):
     return text if len(text) <= 1800 else text[:1800] + "…（节选）"
+
+
+def _section(rows, field):
+    """Keep consecutive original paragraphs with their exact range and field."""
+    parts = [r for r in rows if r.chunk_id.split("/")[-2] == field]
+    if not parts:
+        return None
+    first = parts[0]
+    if len(parts) == 1 or field == "body":
+        return first
+    text = []
+    for item in parts:
+        text.append(item.text)
+        if sum(map(len, text)) >= 1800:
+            break
+    last = int(parts[len(text)-1].chunk_id.split("/")[-1])
+    return replace(first, text=excerpt("\n".join(text)),
+                   location=first.location.replace("第1段", f"第1–{last+1}段"),
+                   chunk_id=f"{first.chunk_id}-{last}")
+
+
+def pack_sections(rows, limit):
+    """Fit a single case into the remaining evidence slots without losing provenance."""
+    if limit <= 0:
+        return []
+    if len(rows) <= limit:
+        return rows
+    tail = rows[limit-1:]
+    budget = 3000 // len(tail)
+    text = "\n\n".join(f"【{r.location}】\n" + (r.text if len(r.text) <= budget else r.text[:budget] + "…（节选）")
+                       for r in tail)
+    return rows[:limit-1] + [replace(tail[0], text=text, location="；".join(r.location for r in tail),
+                                   chunk_id=tail[0].doc_id + "/" + "+".join(r.chunk_id.split("/")[-2] for r in tail))]
+
+
+def case_sections(rows, limit, ruling=False):
+    if not rows:
+        return []
+    if rows[0].doc_id.startswith("gazette-"):
+        return rows[:limit]
+    fields = ("result", "reasoning", "facts") if ruling else ("facts", "result", "reasoning")
+    parts = [part for field in fields if (part := _section(rows, field))]
+    if not any("/reasoning/" in part.chunk_id for part in parts):
+        gist = next((r for r in rows if "/gist/" in r.chunk_id), None)
+        if gist:
+            parts.insert(0 if len(parts) < 2 else len(parts), gist)
+    return pack_sections(parts, limit)
 
 
 class LawLibrary:
@@ -292,18 +496,46 @@ class LawLibrary:
                 return fresh, "获取于 " + date.today().isoformat()
         if cached:
             return cached, "旧缓存，待核实 " + datetime.fromtimestamp(modified).date().isoformat()
-        return None, "未获取正文，请检查联网设置或稍后重试"
+        if (self.root / "offline").exists():
+            return None, "离线且无可用缓存，未获取正文"
+        return None, "下载失败，未获取正文，请稍后重试"
 
-    async def search(self, question, limit, manual=False):
+    async def search(self, question, limit, manual=False, *, previous_cases=(), plan=None):
         query = compact(question[:2000])
+        if limit <= 0:
+            return [], "证据数量为 0，已关闭检索。"
         keys = select(query, manual)
+        if plan is None:
+            from .case_search import case_plan
+            plan = case_plan(query)
+        local_docs = {}
+        mode = ""
+        manual_description = manual and not keys and not wants_law(query)
+        case_lookup = plan.case or wants_case(query) or any(not k.startswith("laws/") for k in keys)
+        if manual_description or (not plan.missing and case_lookup):
+            indexed = await asyncio.to_thread(case_index.retrieve, query, plan, keys, previous_cases)
+            if indexed is not None:
+                local_docs, mode = indexed
+                keys = list(local_docs) + [k for k in keys if k.startswith("laws/")]
+                if not keys:
+                    return [], mode + "未匹配到符合条件的案例。"
+        if not keys and followup(query):
+            return [], NO_CONTEXT
         if not keys:
-            return [], "未匹配目录，请输入法规名称、指导案例编号或公报案名。" if manual else ""
-        results = await asyncio.gather(*(self.load(key) for key in keys))
+            if manual or wants_case(query) or GUIDE.search(query):
+                return [], "未匹配目录，请输入法规名称、指导案例编号或公报案名。"
+            return [], ""
+
+        async def resolve(key):
+            if key in local_docs:
+                return local_docs[key], "内置案例库 · " + mode
+            return await self.load(key)
+
+        results = await asyncio.gather(*(resolve(key) for key in keys))
         rows, notices = [], []
         for key, (doc, stamp) in zip(keys, results):
             part = query
-            if len(keys) > 1 and ARTICLE.search(query):
+            if len(keys) > 1 and all(k.startswith("laws/") for k in keys) and ARTICLE.search(query):
                 start = query.find(compact(catalog()[key][0]))
                 end = min((pos for other in keys if (pos := query.find(compact(catalog()[other][0]))) > start),
                           default=len(query))
@@ -312,6 +544,37 @@ class LawLibrary:
             if not found:
                 reason = "未匹配到可用条文，条号或效力状态待核实" if doc else stamp
                 notices.append(f"{catalog()[key][0]} · {reason}")
+            if key in local_docs and mode != "精确定位":
+                found = matched_sections(doc, found, plan)
+            if key not in local_docs and (plan.scene or plan.filters) and found and found[0].document_type == "case":
+                if not plan.matches_scene("".join(r.text for r in found) + found[0].source_file,
+                                          "".join(doc.get("result", [])), "".join(doc.get("facts", []))):
+                    continue
             rows.extend(found)
-        rows.sort(key=lambda item: item.score, reverse=True)
-        return rows[:limit], "。".join(notices)
+        if previous_cases:
+            alternatives = [r for r in rows if r.doc_id not in previous_cases]
+            if any(r.document_type == "case" for r in alternatives):
+                rows = alternatives
+            elif any(r.document_type == "case" for r in rows):
+                rows = alternatives
+                notices.append("本次匹配中没有其他可用案例")
+        if wants_case(query) and not previous_cases and not any(r.document_type == "case" for r in rows):
+            notices.append("仅检索到法条，未匹配可用案例。" if rows else "未取得可用案例。")
+        if local_docs and not plan.single and len(local_docs) > 1:
+            # Preserve document rank when passage scores tie, and diversify before adding details.
+            chosen = []
+            for i, key in enumerate(local_docs):
+                group = [r for r in rows if r.doc_id == key]
+                if group:
+                    chosen.append(replace(max(group, key=lambda r: r.score), score=1-i*.01))
+            laws = [r for r in rows if r.document_type == "law"]
+            return merge_evidence(chosen + laws, [], limit), "。".join(notices)
+        if plan and plan.single:
+            cases = [r for r in rows if r.document_type == "case"]
+            if cases:
+                laws = sorted((r for r in rows if r.document_type == "law"), key=lambda r: -r.score)
+                group = [r for r in cases if r.doc_id == cases[0].doc_id]
+                sections = case_sections(group, max(1, limit - bool(laws)), plan.ruling)
+                return (sections[:1] + laws[:1] + sections[1:] + laws[1:])[:limit], "。".join(notices)
+        rows.sort(key=lambda r: -r.score)
+        return merge_evidence(rows, [], limit), "。".join(notices)

@@ -1,5 +1,13 @@
 # LegalAIDebate 独立窗口版
 
+## Flutter 桌面候选版 v1.6.0
+
+macOS arm64 使用 Flutter 3.50.3、Python 3.11 和 Xcode 命令行工具。在项目根目录准备 app/backend/.venv，将 Flutter 放到 dist/m1/flutter 或设置 FLUTTER_ROOT，执行 `bash app/desktop/build_macos.sh`。DMG 位于 dist/macos。安装后从应用包启动 DebateBackend，使用正式数据目录。可通过 GEMMA4_DESKTOP_DATA_DIR 指定隔离测试目录。
+
+Windows x64 先运行 `.github/workflows/flutter-windows-build.yml`，将 flutter-windows-x64 制品解压到 dist/windows-build/flutter-windows-x64，确保 legalai_lab.exe 和 data/app.so 位于其内。准备 dist/windows-build/cache 内的 python-3.11.9-embed-amd64.zip 和 webview-bootstrap.exe，按 windows/python-requirements.lock 每项准备一个 CPython 3.11 Windows x64 兼容 wheel，放入 dist/windows-build/wheels。在已安装 NSIS、osslsigncode 的 Mac 执行 `bash app/desktop/windows/build.sh`，安装程序位于 dist/windows。随包 Ollama 资源在构建时校验。安装程序不包含本地账户、密钥或 Ollama 对话模型权重。
+
+## 旧版记录
+
 Apple Silicon Mac v1.5.1 和 Windows 11 x64 v1.5.1 安装包内置 Python、FastAPI 和 Ollama 0.40.17 安装资源，使用 SQLite v8。升级或回退前请先备份业务目录。
 
 两个版本共用蓝白对话界面。新会话默认进入法学学习，知识库支持按需下载法规与案例。联网选项、缓存清理及资料来源见[法律库使用说明](../../README.md#中国法律与案例)。新会话中央显示挥手说「Hi」的计小白，第一条消息出现后收起。输入框下方显示当前会话类型，侧栏可搜索历史、管理助教和打开知识库。

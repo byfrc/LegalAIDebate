@@ -909,3 +909,37 @@ dialog.work-dialog::backdrop {
   #manageKeys .ic { display: none; }
   #settingsBtn { gap: 5px; padding-inline: 4px; }
 }
+
+/* Per-answer retrieval status and primary-source references. */
+.message .turn-progress { margin: 6px 0; border: 0; background: transparent; font-size: 13px; }
+.message .turn-progress summary, .message .chat-sources summary { padding: 6px 0; background: transparent; color: #526480; font-size: 13px; }
+.message .turn-progress[data-live] summary, .message .chat-sources summary { color: #315bd7; }
+.turn-progress summary span { display: inline-block; max-width: 90%; vertical-align: middle; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.turn-progress ul { padding: 2px 0 4px 10px; margin: 0; list-style: none; color: #536887; }
+.turn-progress li { display: flex; align-items: baseline; gap: 9px; padding: 3px 0; line-height: 1.5; }
+.turn-progress li span { color:#315bd7; }
+.turn-progress li.notice span { color:#986120; }
+.message .bubble button.cite-mark { display: inline-block; font: 600 11px/19px system-ui; padding: 0 5px; margin: 0 2px; border: 0; border-radius: 6px; background: #edf2ff; color: #254fc6; cursor: pointer; vertical-align: 3px; }
+.message .bubble button.cite-mark:hover, .message .bubble button.cite-mark:focus-visible { background: #315bd7; color: white; }
+.message .chat-sources { margin: 6px 0; border: 0; }
+.chat-sources .evidence, #citationContent .evidence { color: #202b40; font-size:14px; padding: 13px 0; overflow-wrap: anywhere; border-top:1px solid #e2e7ef; }
+.chat-source-title { font-weight:600; }
+.chat-source-title span { color:#315bd7; font-size:12px; margin-right: 6px; }
+.chat-sources .evidence small, #citationContent small { font-size:12px; color:#65728a; margin:5px 0 9px; }
+.source-excerpt { line-height: 1.75; white-space: pre-wrap; }
+.source-links { display:flex; flex-wrap:wrap; gap:10px; align-items:center; font-size:13px; padding-top:10px; }
+.source-links a, .source-links button { background: none; border: 0; color:#315bd7; padding: 0; cursor:pointer; }
+.source-links span { flex-basis:100%; color:#65728a; user-select: text; }
+#citationDialog { width: min(590px,92vw); max-height: 82vh; overflow:auto; }
+#citationDialog .icon-btn { font-size:22px; }
+
+.turn-progress[data-live].streaming:not([open]) {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .turn-progress[data-live] { transition: opacity 140ms ease, visibility 140ms; }
+}
+.image-attachment .file-extension { padding: 8px; color: #315bd7; background: #edf2ff; border-radius: 6px; font-size: 11px; }
+.message-document { margin-top: 6px; font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }

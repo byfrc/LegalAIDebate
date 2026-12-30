@@ -467,11 +467,18 @@ def init_db(db_path: Path, legacy_owner_username: str = "admin") -> bool:
             conn.execute("PRAGMA user_version = 8")
         from .image_attachments import init_attachments
         init_attachments(conn)
+        from .chat_documents import init_documents
+        init_documents(conn)
         # Additive metadata, like attachments. Keep existing v8 databases readable.
         conn.execute("""CREATE TABLE IF NOT EXISTS studio_progress (
             id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
             subject TEXT NOT NULL, title TEXT NOT NULL, revision INTEGER NOT NULL,
             updated_at TEXT NOT NULL, snapshots TEXT NOT NULL, backgrounds TEXT NOT NULL
+        )""")
+        # Keep provenance separate from the portable spec and legacy progress JSON.
+        conn.execute("""CREATE TABLE IF NOT EXISTS studio_imports (
+            progress_id TEXT PRIMARY KEY REFERENCES studio_progress(id) ON DELETE CASCADE,
+            source_version INTEGER NOT NULL
         )""")
         conn.execute("""CREATE TABLE IF NOT EXISTS agent_imports (
             agent_id TEXT PRIMARY KEY REFERENCES agents(agent_id) ON DELETE CASCADE,
@@ -670,6 +677,13 @@ def get_messages(
             """,
             (conversation_id,),
         ).fetchall()
+        documents = {}
+        for row in conn.execute("""SELECT message_id,document_id,name,length(body) AS characters
+                FROM chat_documents WHERE conversation_id=? AND message_id IS NOT NULL ORDER BY rowid""",
+                (conversation_id,)):
+            doc = dict(row)
+            mid = doc.pop("message_id")
+            documents.setdefault(mid, []).append(doc)
     messages: list[dict[str, Any]] = []
 
     for row in rows:
@@ -711,6 +725,7 @@ def get_messages(
 
     from .image_attachments import list_message_images
     for item in messages:
+        item["documents"] = documents.get(item["message_id"], [])
         item["images"] = list_message_images(db_path, item["message_id"])
     return messages
 
@@ -820,6 +835,7 @@ def add_chat_exchange(
     evidence: list[dict[str, Any]],
     model_used: str,
     image_ids: list[str] | None = None,
+    document_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Persist one completed user/assistant turn atomically."""
     owner = normalize_username(username)
@@ -847,6 +863,9 @@ def add_chat_exchange(
         if image_ids:
             from .image_attachments import bind_images
             bind_images(conn, image_ids, owner, user_id)
+        if document_ids:
+            from .chat_documents import bind
+            bind(conn, conversation_id, document_ids, user_id)
         conn.execute(
             "UPDATE conversations SET updated_at = ? WHERE conversation_id = ?",
             (assistant_time, conversation_id),

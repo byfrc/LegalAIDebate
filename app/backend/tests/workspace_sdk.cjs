@@ -46,6 +46,10 @@ module.exports = async function verifySDK(page) {
       const button=document.querySelector("button"), status=document.querySelector("p");
       let calls=0;
       const task=async()=>{calls++; throw Error("测试异常");};
+      button.disabled=true;
+      await s.run(button,status,task);
+      if (calls || !button.disabled) throw Error("run must skip a disabled control");
+      button.disabled=false;
       await Promise.all([s.run(button,status,task),s.run(button,status,task)]);
       const record = await s.save_record("op2",{data:s.values()});
       const list = await s.list_records("op3");

@@ -15,7 +15,15 @@ switch ($Phase) {
         Invoke-Setup "$env:RUNNER_TEMP\setup.exe" '/S'
         $item = Get-ItemProperty $key
         if ($item.InstallLocation -ne $root -or "v$($item.DisplayVersion)" -ne $env:RELEASE_TAG) { throw 'Unexpected install location or version' }
-        foreach ($file in 'LegalAIDebate.exe','runtime\python.exe','service\win_server.py','frontend\index.html','OllamaSetup.exe','WebView2Loader.dll','Uninstall.exe') {
+        $files = @('LegalAIDebate.exe','runtime\python.exe','service\win_server.py','OllamaSetup.exe','Uninstall.exe')
+        if (Test-Path "$root\flutter_windows.dll") {
+            $files += @('app\frontend\index.html','app\workspace_runtime\host.html','data\app.so','service\case_assets\cases.sqlite','service\case_assets\model.onnx')
+            & "$root\runtime\python.exe" -c "from app.case_index import embed; assert embed(['test']).shape == (1,512)"
+            if ($LASTEXITCODE) { throw 'Case encoder check failed' }
+        } else {
+            $files += @('frontend\index.html','WebView2Loader.dll')
+        }
+        foreach ($file in $files) {
             if (!(Test-Path "$root\$file")) { throw "Missing $file" }
         }
         Remove-Item "$env:RUNNER_TEMP\setup.exe"
@@ -29,7 +37,6 @@ switch ($Phase) {
                 Start-Sleep 1
                 $app.Refresh()
                 if ($app.HasExited) { throw 'Desktop exited before WebView2 initialized' }
-                # Host starts the embedded backend only after EnsureCoreWebView2Async succeeds.
                 $child = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='python.exe'"
                 if ($child -and $app.MainWindowHandle -ne 0 -and $app.Responding) { break }
             }

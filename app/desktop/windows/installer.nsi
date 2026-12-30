@@ -2,9 +2,9 @@ Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "x64.nsh"
-Name "法学 AI 辩体 v1.5.1"
+Name "法学 AI 辩体 v1.6.0"
 !ifndef OUTPUT_FILE
-!define OUTPUT_FILE "../windows/LegalAIDebate-v1.5.1-windows-x64-setup.exe"
+!define OUTPUT_FILE "../windows/LegalAIDebate-v1.6.0-windows-x64-setup.exe"
 !endif
 OutFile "${OUTPUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\LegalAIDebate"
@@ -13,10 +13,10 @@ SetCompressor lzma
 SetCompressorDictSize 32
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "1.5.1.0"
+VIProductVersion "1.6.0.147"
 VIAddVersionKey "ProductName" "LegalAIDebate"
-VIAddVersionKey "ProductVersion" "1.5.1"
-VIAddVersionKey "FileVersion" "1.5.1.0"
+VIAddVersionKey "ProductVersion" "1.6.0"
+VIAddVersionKey "FileVersion" "1.6.0.147"
 VIAddVersionKey "FileDescription" "LegalAIDebate Windows x64 安装程序"
 VIAddVersionKey "LegalCopyright" "LegalAIDebate"
 !define MUI_ICON "${__FILEDIR__}/../icons/JiXiaobai.ico"
@@ -47,7 +47,11 @@ Section "安装"
     IfErrors running
   ${EndIf}
   SetOutPath "$INSTDIR"
-  File /r "payload/*"
+  File /r "payload-flutter/*"
+  IfFileExists "$PROGRAMFILES32\Microsoft\EdgeWebView\Application\*" webviewReady
+  IfFileExists "$LOCALAPPDATA\Microsoft\EdgeWebView\Application\*" webviewReady
+  ExecWait '"$INSTDIR\MicrosoftEdgeWebview2Setup.exe" /silent /install' $1
+  webviewReady:
   SetCompress off
   File "/oname=OllamaSetup.exe" "../release-assets/OllamaSetup.exe"
   SetCompress auto
@@ -55,7 +59,7 @@ Section "安装"
   CreateShortcut "$SMPROGRAMS\法学 AI 辩体.lnk" "$INSTDIR\LegalAIDebate.exe"
   CreateShortcut "$DESKTOP\法学 AI 辩体.lnk" "$INSTDIR\LegalAIDebate.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "DisplayName" "法学 AI 辩体"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "DisplayVersion" "1.5.1"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "DisplayVersion" "1.6.0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "DisplayIcon" "$INSTDIR\LegalAIDebate.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LegalAIDebate" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -76,6 +80,16 @@ Section "Uninstall"
   IfFileExists "$INSTDIR\LegalAIDebate.exe" 0 +3
   MessageBox MB_ICONSTOP "请先关闭法学 AI 辩体，再卸载。"
   Abort
+  RMDir /r "$INSTDIR\app"
+  RMDir /r "$INSTDIR\data"
+  Delete "$INSTDIR\flutter_windows.dll"
+  Delete "$INSTDIR\*_plugin.dll"
+  Delete "$INSTDIR\msvcp140_*.dll"
+  Delete "$INSTDIR\concrt140.dll"
+  Delete "$INSTDIR\vccorlib140.dll"
+  Delete "$INSTDIR\msvcp140_atomic_wait.dll"
+  Delete "$INSTDIR\msvcp140.dll"
+  Delete "$INSTDIR\vcruntime140*.dll"
   RMDir /r "$INSTDIR\runtime"
   RMDir /r "$INSTDIR\service"
   RMDir /r "$INSTDIR\frontend"

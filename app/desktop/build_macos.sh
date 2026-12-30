@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../.."
 test "$(uname -sm)" = "Darwin arm64" || { echo "需要 Apple Silicon Mac" >&2; exit 1; }
 build="$PWD/dist/desktop-build"
 release="$PWD/dist/macos"
-version=1.5.1
+version=1.6.0
 mkdir -p "$build" "$release"
 [[ -x "$build/venv/bin/python" ]] || python3.11 -m venv "$build/venv"
 python="$build/venv/bin/python"
@@ -15,19 +15,25 @@ trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/image"
 bundle="$stage/image/LegalAIDebate.app"
 mv "$stage/frozen/LegalAIDebate.app" "$bundle"
-xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 -O app/desktop/main.swift -o "$bundle/Contents/MacOS/DebateWindow"
+bash app/client/tool/desktop-macos.sh --build-only
+ui="$PWD/dist/m3/LegalAIDebate-Preview.app/Contents"
+cp "$ui/MacOS/Preview" "$bundle/Contents/MacOS/DebateWindow"
+for framework in FlutterMacOS App; do
+  ditto "$ui/Frameworks/$framework.framework" "$bundle/Contents/Frameworks/$framework.framework"
+done
 plist="$bundle/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable DebateWindow" "$plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
-/usr/libexec/PlistBuddy -c "Add :CFBundleVersion string 146" "$plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleVersion string 147" "$plist"
 /usr/libexec/PlistBuddy -c "Delete :LSBackgroundOnly" "$plist"
 /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string 13.0" "$plist"
 /usr/libexec/PlistBuddy -c "Add :NSHighResolutionCapable bool true" "$plist"
-frontend="$bundle/Contents/Resources/frontend"
+frontend="$bundle/Contents/Resources/app/frontend"
 mkdir -p "$frontend/vendor/katex/fonts" "$frontend/vendor/katex/contrib" "$frontend/examples"
 cp app/frontend/{index.html,app.js,personal.js,keys.js,model_reference.json,agent-share.js,styles.css,gemma4-logo.png,workspace_markdown_runtime.js} "$frontend/"
 cp -R app/frontend/workspace "$frontend/"
-cp app/frontend/examples/debate-compare.json "$frontend/examples/"
+cp -R app/workspace_runtime "$bundle/Contents/Resources/app/"
+cp app/frontend/examples/{debate-compare,debate-judge}.json "$frontend/examples/"
 cp app/frontend/vendor/{marked.umd.js,purify.min.js,marked.LICENSE.md,purify.LICENSE} "$frontend/vendor/"
 cp app/frontend/vendor/katex/{katex.min.js,katex.min.css,LICENSE} "$frontend/vendor/katex/"
 cp app/frontend/vendor/katex/contrib/auto-render.min.js "$frontend/vendor/katex/contrib/"
@@ -42,7 +48,7 @@ fi
 echo "86756dc45f30e1447fc9626f828ab6098c26d8c5cc3620bab689f4cbb5411469  $archive" | shasum -a 256 -c -
 cp "$archive" "$bundle/Contents/Resources/Ollama-darwin.zip"
 codesign --force --sign - "$bundle/Contents/MacOS/DebateBackend"
-codesign --force --sign - "$bundle"
+codesign --force --deep --sign - "$bundle"
 codesign --verify --deep --strict "$bundle"
 cp app/desktop/icons/JiXiaobai.icns "$stage/image/.VolumeIcon.icns"
 ln -s /Applications "$stage/image/Applications"

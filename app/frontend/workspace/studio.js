@@ -163,9 +163,7 @@ function createAssistantStudio() {
       result.changed_files[0] === "styles.css" && agentEditor.workspace.background_image_id === workspace.background_image_id;
     // Only send new styles into the sandbox. Trial values never leave the frame.
     if (keepInputs) {
-      frame.contentWindow.postMessage({channel:"studio-preview-style", bridgeToken:frame.bridgeToken,
-        css:workspaceFile(workspace, "styles.css")}, "*");
-      frame.workspaceSpec = workspace;
+      updateWorkspaceStyle(frame, workspace);
     } else {
       canvas.replaceChildren();
       appendWorkspacePreview(canvas, workspace, "工作台隔离预览");
