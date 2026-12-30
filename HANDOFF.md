@@ -2,7 +2,9 @@
 
 ## v1.6.0 · Build 147
 
-桌面候选版入口为 `app/client/lib/desktop.dart`，使用 Flutter 3.50.3。桌面端把后端和工作台资源放在安装目录，保留正式数据目录与原生系统凭据库。使用开发脚本时单独保存预览数据。
+[v1.6.0 正式版](https://github.com/byfrc/LegalAIDebate/releases/tag/v1.6.0)已发布。[Windows 安装包自动验收](https://github.com/byfrc/LegalAIDebate/actions/runs/52798075160)通过。
+
+桌面入口为 `app/client/lib/desktop.dart`，使用 Flutter 3.50.3。桌面端把后端和工作台资源放在安装目录，保留正式数据目录与原生系统凭据库。使用开发脚本时单独保存预览数据。
 
 [构建说明](app/desktop/README.md) · [测试入口](tests/frontend_parity/README.md) · [旧版 v1.5.1](https://github.com/byfrc/LegalAIDebate/releases/tag/v1.5.1)
 

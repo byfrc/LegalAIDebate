@@ -1,6 +1,6 @@
 # LegalAIDebate 独立窗口版
 
-## Flutter 桌面候选版 v1.6.0
+## Flutter 桌面正式版 v1.6.0
 
 macOS arm64 使用 Flutter 3.50.3、Python 3.11 和 Xcode 命令行工具。在项目根目录准备 app/backend/.venv，将 Flutter 放到 dist/m1/flutter 或设置 FLUTTER_ROOT，执行 `bash app/desktop/build_macos.sh`。DMG 位于 dist/macos。安装后从应用包启动 DebateBackend，使用正式数据目录。可通过 GEMMA4_DESKTOP_DATA_DIR 指定隔离测试目录。
 
