@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   windows:
-    runs-on: windows-2025
+    runs-on: windows-latest
     timeout-minutes: 40
     env:
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
@@ -29,6 +29,12 @@ jobs:
           "$env:RUNNER_TEMP\flutter\bin" >> $env:GITHUB_PATH
       - name: Compile Flutter Windows client
         run: ./app/client/tool/desktop-windows.ps1 -BuildOnly
+      - name: Include the x64 Visual C++ app-local runtime
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $crt = Get-Item "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$crt) { throw "MSVC runtime not found" }
+          Copy-Item "$crt\*.dll" dist/m3/windows/build/windows/x64/runner/Release/ -Force
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: flutter-windows-x64
