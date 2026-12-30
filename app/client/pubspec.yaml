@@ -1,0 +1,27 @@
+name: legalai_lab
+description: Isolated Flutter workspace parity harness
+publish_to: none
+version: 1.6.0+147
+environment:
+  sdk: '>=3.6.0 <4.0.0'
+dependencies:
+  desktop_drop: ^0.8.4
+  file_selector_platform_interface: ^2.7.0
+  file_selector_windows: ^0.9.3+6
+  flutter:
+    sdk: flutter
+  flutter_markdown_plus: ^2.0.0
+  flutter_math_fork: ^0.7.4
+  http: ^1.7.0
+  markdown: ^7.4.0
+  material_ui: ^1.14.0
+  pasteboard: ^0.6.2
+  webview_windows: 0.4.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/ji-xiaobai-hi.png
+    - assets/ji-xiaobai-icon.png
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

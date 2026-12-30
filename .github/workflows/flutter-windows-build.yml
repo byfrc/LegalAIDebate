@@ -1,0 +1,37 @@
+name: Flutter Windows x64 build
+on:
+  workflow_dispatch:
+  push:
+    branches: ['release/v1.6.0']
+    paths: ['app/client/**', '.github/workflows/flutter-windows-build.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Prepare verified Flutter SDK and Windows runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP flutter.zip
+          $base = "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows"
+          curl.exe --retry 3 -fsSL "$base/flutter_windows_3.50.3-stable.zip" -o $archive
+          if ($LASTEXITCODE -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne '83e0f5179acbef95a2f01db609753820296834fb7b4e15907a425726fb9963b3') { throw 'Flutter SDK checksum mismatch' }
+          7z x -y "-o$env:RUNNER_TEMP" $archive | Out-Null
+          if ($LASTEXITCODE) { throw 'Flutter SDK extraction failed' }
+          "$env:RUNNER_TEMP\flutter\bin" >> $env:GITHUB_PATH
+      - name: Compile Flutter Windows client
+        run: ./app/client/tool/desktop-windows.ps1 -BuildOnly
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: flutter-windows-x64
+          path: dist/m3/windows/build/windows/x64/runner/Release/
+          if-no-files-found: error
+          retention-days: 7
